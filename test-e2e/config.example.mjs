@@ -21,6 +21,7 @@ export const DATA_DIR = `${DATA_PATH}/Data`;
  */
 export const PORT = 30097;
 
+// Use https:// when Foundry's options.json has an sslCert; the harness then accepts its self-signed certificate.
 export const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 /** The module under test, junction-linked into `Data/modules` by `npm run link-module`. */
@@ -31,8 +32,8 @@ export const MODULE_SOURCE = "H:/Code/FoundryModules/Simple-DnD-Loadout";
 
 /** The system the test worlds run, and the version this harness was written against. */
 export const SYSTEM = "dnd5e";
-export const SYSTEM_VERSION = "6.0.1";
-export const CORE_VERSION = "14.367";
+export const SYSTEM_VERSION = "6.1.2";
+export const CORE_VERSION = "14.371";
 
 /**
  * The test worlds. `id` doubles as the directory name under `Data/worlds`.
