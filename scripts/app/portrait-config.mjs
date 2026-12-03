@@ -62,14 +62,16 @@ export class PortraitConfig extends HandlebarsApplicationMixin(DocumentSheetV2) 
   }
 
   /** @override */
-  async _onRender(context, options) {
-    await super._onRender(context, options);
-    // Live preview: the frame below the fields follows every change before anything is saved.
-    const img = this.element.querySelector(".lo-portrait-preview img");
+  async _onFirstRender(context, options) {
+    await super._onFirstRender(context, options);
+    // Live preview: the frame below the fields follows every change before anything is saved. The form
+    // is the window's own element and outlives re-renders, so this is bound once; the image is looked
+    // up on each change because a re-render replaces it.
     const read = () => {
+      const img = this.element?.querySelector(".lo-portrait-preview img");
+      if ( !img ) return;
       const data = new foundry.applications.ux.FormDataExtended(this.form).object;
       const flag = foundry.utils.getProperty(foundry.utils.expandObject(data), `flags.${MODULE_ID}.${FLAGS.portrait}`) ?? {};
-      if ( !img ) return;
       img.src = flag.src || this.document.img || "icons/svg/mystery-man.svg";
       img.style.objectFit = flag.fit === "contain" ? "contain" : "cover";
       img.style.objectPosition = `50% ${Number(flag.focus ?? 20)}%`;
