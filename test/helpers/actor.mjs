@@ -77,8 +77,10 @@ export function fakeActor({ items = [], slots = {}, isOwner = true, attributes =
         flags[scope][key] = Array.isArray(value) ? structuredClone(value) : { ...(flags[scope][key] ?? {}), ...value };
       }
     },
-    async updateEmbeddedDocuments(type, updates) {
-      actor.writes.push({ op: "items.update", type, updates });
+    renders: 0,
+    render() { actor.renders++; },
+    async updateEmbeddedDocuments(type, updates, options = {}) {
+      actor.writes.push({ op: "items.update", type, updates, options });
       for ( const { _id, ...changes } of updates ) applyItemChanges(actor.items.get(_id), changes);
     },
     async createEmbeddedDocuments(type, data) {

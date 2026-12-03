@@ -442,15 +442,31 @@
 .sogrom-loadout:not(#lo-host)[data-lo-highlight] .lo-slot.is-drop-ok {
   border-color: var(--lo-open);
   box-shadow: 0 0 0 1px var(--lo-open), 0 0 16px var(--lo-open-glow), var(--lo-sheen);
+}
+/* The pulse is a fixed wider glow faded in and out. Animating opacity lets the browser composite it;
+   animating the box-shadow itself would repaint every lit slot on every frame of the drag. */
+.sogrom-loadout:not(#lo-host)[data-lo-highlight] .lo-slot.is-drop-ok::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: 0 0 26px var(--lo-open-glow);
+  opacity: 0;
   animation: lo-pulse 1.4s ease-in-out infinite;
 }
 .sogrom-loadout:not(#lo-host) .lo-slot.is-drop-hover { transform: scale(1.07); }
-.sogrom-loadout:not(#lo-host) .lo-slot.is-drop-hover.is-drop-ok { border-color: var(--lo-open-bright); animation: none; }
+.sogrom-loadout:not(#lo-host) .lo-slot.is-drop-hover.is-drop-ok { border-color: var(--lo-open-bright); }
+.sogrom-loadout:not(#lo-host) .lo-slot.is-drop-hover.is-drop-ok::after { animation: none; }
 .sogrom-loadout:not(#lo-host) .lo-slot.is-drop-hover.is-drop-bad { border-color: var(--lo-danger); opacity: 0.6; }
 .sogrom-loadout:not(#lo-host) .is-dragging { opacity: 0.45; }
 
+/* A change shown before the server has confirmed it (controller.mjs#previewPlan). The badges and the
+   counter still describe the item that was there, so they wait for the re-render. */
+.sogrom-loadout:not(#lo-host) .lo-slot.is-pending { opacity: 0.8; }
+.sogrom-loadout:not(#lo-host) .lo-slot.is-pending :is(.lo-badge, .lo-count, .lo-slot-lock) { visibility: hidden; }
+
 @keyframes lo-pulse {
-  50% { box-shadow: 0 0 0 1px var(--lo-open), 0 0 26px var(--lo-open-glow), var(--lo-sheen); }
+  50% { opacity: 1; }
 }
 
 /* ---------------------------------------------- The trinket bar and "also worn"

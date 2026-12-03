@@ -3,7 +3,7 @@
  *
  * Every change to what is worn goes through {@link commit}: a plan from `data/layout.mjs` or
  * `data/sets.mjs` is checked against permissions and the `preEquip` or `preApplySet` hook, then
- * committed in at most two writes, then — when the GM has asked for them — told in a chat card
+ * committed in at most two writes, sent together, then — when the GM has asked for them — told in a chat card
  * (`chat.mjs`). Saved sets themselves are one actor flag, also written here.
  * Callers — the controller's drag/click handlers, the public API — never touch documents directly,
  * which keeps "who may do what" in one place.
@@ -16,6 +16,7 @@ import { itemFacts } from "../data/item-facts.mjs";
 import { planPlace, planRemove } from "../data/layout.mjs";
 import { MAX_SETS, captureSet, cleanSetName, findSet, planApplySet, relinkSet, upsertSet } from "../data/sets.mjs";
 import { postChangeCard } from "./chat.mjs";
+import { writePaired } from "./paired-write.mjs";
 import { readLayout, readSets, slotLabel } from "./context.mjs";
 
 /** Show a refusal to the user. `data` fills the reason's placeholders. */
@@ -31,9 +32,11 @@ export function notifyRefusal(reason, data = {}) {
  * @param {object} [options]
  * @param {string|null} [options.sourceKey]  The slot it was dragged from.
  * @param {boolean} [options.notify=true]    Show refusals as notifications.
+ * @param {Function} [options.preview]       Called with the plan once it has passed every check, just
+ *                                           before it is written, so the UI can show it at once.
  * @returns {Promise<boolean>}  Whether anything changed.
  */
-export async function equipToSlot(actor, item, targetKey, { sourceKey = null, notify = true } = {}) {
+export async function equipToSlot(actor, item, targetKey, { sourceKey = null, notify = true, preview = null } = {}) {
   if ( !actor?.isOwner ) return refuse("notOwner", { actor: actor?.name ?? "" }, notify);
   if ( item?.parent !== actor ) return refuse("foreign", { actor: actor.name }, notify);
 
@@ -45,6 +48,7 @@ export async function equipToSlot(actor, item, targetKey, { sourceKey = null, no
   if ( !callCancellable(HOOKS.preEquip, { actor, item, slot: targetKey }) ) {
     return refuse("vetoed", {}, notify);
   }
+  preview?.(plan);
   await commit(actor, plan, { before: { layout, counts } });
   return true;
 }
@@ -55,13 +59,15 @@ export async function equipToSlot(actor, item, targetKey, { sourceKey = null, no
  * @param {string} key
  * @param {object} [options]
  * @param {boolean} [options.notify=true]
+ * @param {Function} [options.preview]  As for {@link equipToSlot}.
  * @returns {Promise<boolean>}
  */
-export async function unequipSlot(actor, key, { notify = true } = {}) {
+export async function unequipSlot(actor, key, { notify = true, preview = null } = {}) {
   if ( !actor?.isOwner ) return refuse("notOwner", { actor: actor?.name ?? "" }, notify);
   const { layout, counts } = readLayout(actor);
   const plan = planRemove(layout, key);
   if ( plan.error ) return refuse(plan.error, {}, notify);
+  preview?.(plan);
   await commit(actor, plan, { before: { layout, counts } });
   return true;
 }
@@ -182,11 +188,12 @@ export async function applySet(actor, idOrName, { notify = true } = {}) {
  * @param {string} targetKey
  * @param {object} [options]
  * @param {string|null} [options.sourceKey]
+ * @param {Function} [options.preview]  As for {@link equipToSlot}.
  * @returns {Promise<boolean>}
  */
-export async function dropItemOnSlot(actor, dropped, targetKey, { sourceKey = null } = {}) {
+export async function dropItemOnSlot(actor, dropped, targetKey, { sourceKey = null, preview = null } = {}) {
   if ( !dropped ) return false;
-  if ( dropped.parent === actor ) return equipToSlot(actor, dropped, targetKey, { sourceKey });
+  if ( dropped.parent === actor ) return equipToSlot(actor, dropped, targetKey, { sourceKey, preview });
   if ( !mayDropForeign(game.user, actor) ) return refuse("foreign", { actor: actor.name }, true);
 
   // Check the slot would take it *before* creating anything, so a refused drop leaves no stray
@@ -201,7 +208,7 @@ export async function dropItemOnSlot(actor, dropped, targetKey, { sourceKey = nu
   const [created] = await actor.createEmbeddedDocuments("Item", [data]);
   if ( !created ) return false;
   ui.notifications?.info(t("notify.created", { item: created.name, actor: actor.name }));
-  return equipToSlot(actor, created, targetKey);
+  return equipToSlot(actor, created, targetKey, { preview });
 }
 
 /**
@@ -280,11 +287,10 @@ async function commit(actor, plan, { before, actorChanges = null, set = null }) 
     ...plan.unequip.map(_id => ({ _id, "system.equipped": false }))
   ];
   log("commit", plan);
-  await actor.update(
-    { [`flags.${MODULE_ID}.${FLAGS.slots}`]: plan.assignments, ...(actorChanges ?? {}) },
-    { render: !updates.length }
-  );
-  if ( updates.length ) await actor.updateEmbeddedDocuments("Item", updates);
+  const changes = { [`flags.${MODULE_ID}.${FLAGS.slots}`]: plan.assignments, ...(actorChanges ?? {}) };
+  // Both halves at once, drawn once when both have landed (see paired-write.mjs): one round trip, not two.
+  if ( updates.length ) await writePaired(actor, changes, updates);
+  else await actor.update(changes, { render: true });
 
   for ( const { item, key } of plan.removed ) {
     fireHook(HOOKS.unequipped, { actor, item: actor.items.get(item.id) ?? null, slot: key });

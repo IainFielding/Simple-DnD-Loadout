@@ -13,6 +13,7 @@ import {
 } from "./config.mjs";
 import { registerApi } from "./api.mjs";
 import { SlotConfigApp } from "./app/slot-config.mjs";
+import { installPairedRender } from "./loadout/paired-write.mjs";
 import { LoadoutDock, canDock } from "./sheet/dock.mjs";
 import { installSheetTab } from "./sheet/tab.mjs";
 import { installTidyTab } from "./sheet/tidy-tab.mjs";
@@ -45,6 +46,7 @@ Hooks.once("init", () => {
     installTidyTab();
   }
   registerKeybindings();
+  installPairedRender();
 });
 
 Hooks.once("ready", () => {
