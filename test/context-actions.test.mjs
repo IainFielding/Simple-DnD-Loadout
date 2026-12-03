@@ -112,12 +112,16 @@ describe("slotLabel", () => {
 });
 
 describe("equipToSlot", () => {
-  it("writes the flag without a render, then the item — one visible re-render, in the right place", async () => {
+  it("sends the flag and the item together, unrendered, then renders once — in the right place", async () => {
     const actor = fakeActor({ items: [{ name: "Boots of Speed", subtype: "wondrous" }] });
     const boots = itemNamed(actor, "Boots of Speed");
     expect(await equipToSlot(actor, boots, "feet")).toBe(true);
     expect(actor.writes.map(w => w.op)).toEqual(["actor.update", "items.update"]);
-    expect(actor.writes[0].options).toEqual({ render: false });
+    for ( const { options } of actor.writes ) expect(options.render).toBe(false);
+    const [flagPair, itemPair] = actor.writes.map(w => w.options[MODULE_ID].pair);
+    expect(flagPair).toEqual(itemPair);
+    expect(flagPair.parts).toBe(2);
+    expect(actor.renders).toBe(1);
     expect(actor.writes[1].updates).toEqual([{ _id: boots.id, "system.equipped": true }]);
     expect(readLayout(actor).layout.cells.find(c => c.key === "feet").item.id).toBe(boots.id);
   });

@@ -8,6 +8,12 @@
  *    part's context, so the tab renders with the rest of the sheet.
  * 3. `renderCharacterActorSheet` binds the freshly rendered loadout after each render.
  *
+ * dnd5e re-renders every part on each change to the actor, tabs nobody is looking at included. While
+ * the Loadout tab is hidden, `preRenderCharacterActorSheet` takes our part out of the render: the
+ * sheet keeps the tab's last HTML, and the tab is brought up to date the moment it is shown again.
+ * The old HTML stays in place meanwhile, so a missed way of showing the tab costs a stale tab, never an
+ * empty one.
+ *
  * This is the system's own character sheet. Tidy 5e gets the same tab through its API
  * (sheet/tidy-tab.mjs); any other character sheet still gets the docked loadout through the header
  * button, which works with any framed sheet.
@@ -50,8 +56,19 @@ export function installSheetTab() {
     context.loadout = buildLoadoutContext(sheet.document, { surface: "tab", editable: sheet.isEditable });
   });
 
-  Hooks.on("renderCharacterActorSheet", (sheet, element) => {
-    const root = element?.querySelector?.(`[data-tab="${TAB_ID}"] .sogrom-loadout`);
+  Hooks.on("preRenderCharacterActorSheet", (sheet, _context, options) => {
+    if ( !skipHiddenTab(sheet, options) ) return;
+    options.parts.splice(options.parts.indexOf(TAB_ID), 1);
+    STALE.add(sheet);
+  });
+
+  Hooks.on("renderCharacterActorSheet", (sheet, element, _context, options) => {
+    // A render that left the hidden tab alone leaves its loadout bound already.
+    if ( options?.parts && !options.parts.includes(TAB_ID) ) return;
+    STALE.delete(sheet);
+    const section = element?.querySelector?.(`.tab[data-tab="${TAB_ID}"]`);
+    if ( section ) watchShown(sheet, section);
+    const root = section?.querySelector(".sogrom-loadout");
     if ( !root ) return;
     bindLoadout(root, {
       actor: sheet.document,
@@ -62,6 +79,43 @@ export function installSheetTab() {
   });
 
   return true;
+}
+
+/** Sheets whose hidden Loadout tab sat out a render, and so shows an older state than the actor's. */
+const STALE = new WeakSet();
+
+/** The observer watching each sheet's tab section for being shown. */
+const WATCHERS = new WeakMap();
+
+/**
+ * Whether a render can leave the Loadout tab out: the tab is hidden, and already drawn once so there
+ * is HTML to keep.
+ * @param {ApplicationV2} sheet
+ * @param {object} options  The render options, once configured.
+ * @returns {boolean}
+ */
+function skipHiddenTab(sheet, options) {
+  if ( options.isFirstRender || !Array.isArray(options.parts) || !options.parts.includes(TAB_ID) ) return false;
+  if ( sheet.tabGroups?.primary === TAB_ID ) return false;
+  return !!sheet.element?.querySelector(`.tab[data-tab="${TAB_ID}"] .sogrom-loadout`);
+}
+
+/**
+ * Bring a stale tab up to date when it is shown. dnd5e's tab switching (`changeTab`) emits no event,
+ * but it always marks the shown section `active`; watching the class catches every way in — a click,
+ * the API, a keyboard shortcut, another module.
+ * @param {ApplicationV2} sheet
+ * @param {HTMLElement} section  The tab's section, as just rendered.
+ */
+function watchShown(sheet, section) {
+  WATCHERS.get(sheet)?.disconnect();
+  const observer = new MutationObserver(() => {
+    if ( !section.classList.contains("active") || !STALE.has(sheet) ) return;
+    STALE.delete(sheet);
+    sheet.render({ parts: [TAB_ID] });
+  });
+  observer.observe(section, { attributes: true, attributeFilter: ["class"] });
+  WATCHERS.set(sheet, observer);
 }
 
 /**

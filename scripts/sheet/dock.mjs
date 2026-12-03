@@ -14,11 +14,13 @@
  *
  * The dock registers itself in `actor.apps`, the same registry a document's own sheets live in, so
  * Foundry re-renders it on every change to the actor or its items — an item equipped from the
- * inventory tab moves on the loadout without the dock listening for anything.
+ * inventory tab moves on the loadout without the dock listening for anything. Changes the loadout does
+ * not show (hit points, spell slots, a feature's uses) are filtered out in `_canRender`.
  */
 
 import { MODULE_ID, SETTINGS, log, setting, t, tpl } from "../config.mjs";
 import { DOCK_WIDTH, dockPosition } from "../data/dock-geometry.mjs";
+import { affectsLoadout } from "../data/render-filter.mjs";
 import { buildLoadoutContext } from "../loadout/context.mjs";
 import { bindLoadout, refreshMode } from "../loadout/controller.mjs";
 import { PortraitConfig } from "../app/portrait-config.mjs";
@@ -94,7 +96,14 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
   static async open(sheet) {
     if ( !canDock(sheet) || !sheet.rendered ) return null;
     const dock = LoadoutDock.for(sheet) ?? new LoadoutDock(sheet);
-    await dock.render({ force: true });
+    try {
+      await dock.render({ force: true });
+    } catch(err) {
+      // A failed render removes the element, so closing the dock is a no-op and `_onClose` never runs:
+      // unlink it here, or it would hold the sheet and swallow every later toggle.
+      if ( !dock.rendered ) dock.#unlink();
+      throw err;
+    }
     return dock;
   }
 
@@ -114,7 +123,20 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
   /** @type {Actor} */
   actor;
 
-  #onPosition = () => this.follow();
+  /**
+   * A sheet being dragged reports its position on every pointer move, often several times a frame.
+   * Following once per frame is all the eye can see, and spares a layout read and a move each time.
+   */
+  #onPosition = () => {
+    if ( this.#followFrame ) return;
+    this.#followFrame = requestAnimationFrame(() => {
+      this.#followFrame = null;
+      this.follow();
+    });
+  };
+
+  /** @type {number|null} */
+  #followFrame = null;
 
   #onSheetClose = () => this.close();
 
@@ -131,6 +153,17 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
   /* -------------------------------------------- */
   /*  Rendering                                   */
   /* -------------------------------------------- */
+
+  /**
+   * Skip the re-renders Foundry asks for after changes the loadout does not show — hit points, spell
+   * slots, a feature's uses — which in a fight is most of them. See data/render-filter.mjs.
+   * @override
+   */
+  _canRender(options) {
+    if ( options.force || !this.rendered ) return super._canRender(options);
+    if ( !affectsLoadout(options, id => this.actor.items.get(id)?.type) ) return false;
+    return super._canRender(options);
+  }
 
   /** @override */
   async _prepareContext(_options) {
@@ -171,13 +204,20 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
   /** @override */
   _onClose(options) {
     super._onClose(options);
-    LoadoutDock.#open.delete(this.sheet.id);
-    delete this.actor.apps[this.id];
+    this.#unlink();
+  }
+
+  /** Undo everything that ties the dock to its sheet and actor. Safe to call more than once. */
+  #unlink() {
+    if ( LoadoutDock.#open.get(this.sheet.id) === this ) LoadoutDock.#open.delete(this.sheet.id);
+    if ( this.actor.apps[this.id] === this ) delete this.actor.apps[this.id];
     this.sheet.removeEventListener("position", this.#onPosition);
     this.sheet.removeEventListener("close", this.#onSheetClose);
     this.sheet.element?.removeEventListener("pointerdown", this.#onSheetPointer, { capture: true });
     this.#observer?.disconnect();
     this.#observer = null;
+    if ( this.#followFrame ) cancelAnimationFrame(this.#followFrame);
+    this.#followFrame = null;
   }
 
   /* -------------------------------------------- */
@@ -213,7 +253,11 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
   #syncMinimized() {
     if ( !this.element || !this.sheet.element ) return;
     const classes = this.sheet.element.classList;
-    this.element.hidden = classes.contains("minimized") || classes.contains("minimizing");
-    if ( !this.element.hidden ) requestAnimationFrame(() => this.follow());
+    const hidden = classes.contains("minimized") || classes.contains("minimizing");
+    // The sheet's classes change for many reasons (a tab switch, a mode switch); only minimising and
+    // restoring matter here. A render follows the sheet on its own.
+    if ( hidden === this.element.hidden ) return;
+    this.element.hidden = hidden;
+    if ( !hidden ) requestAnimationFrame(() => this.follow());
   }
 }

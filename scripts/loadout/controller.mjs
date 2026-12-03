@@ -14,6 +14,7 @@
 import { MODULE_ID, t, tpl } from "../config.mjs";
 import { itemFacts } from "../data/item-facts.mjs";
 import { checkPlacement } from "../data/layout.mjs";
+import { SLOT_KINDS } from "../data/slots.mjs";
 import { buildPickerContext, buildSetsContext, isConcealed, readLayout, readSets } from "./context.mjs";
 import {
   applySet, deleteSet, dropItemOnSlot, equipToSlot, saveSet, toggleAttunement, unequipItem, unequipSlot
@@ -77,6 +78,58 @@ export function refreshMode(root) {
   const mode = ctx.mode?.() ?? null;
   if ( mode ) root.dataset.loMode = mode;
   else delete root.dataset.loMode;
+}
+
+/* -------------------------------------------- */
+/*  Showing a change before the server answers  */
+/* -------------------------------------------- */
+
+/**
+ * Draw a plan on every open loadout of the actor — the sheet tab and the dock alike — the moment it is
+ * decided. Writing it takes one or two round trips to the server, and only then does the loadout
+ * re-render; on a remote server that is long enough for a drop to feel ignored. Changed slots are
+ * marked `is-pending` until the re-render replaces them with the real thing.
+ * @param {Actor} actor
+ * @param {{assignments: Record<string, string|null>}} plan
+ */
+export function previewPlan(actor, plan) {
+  const roots = document.querySelectorAll(`.sogrom-loadout[data-lo-actor="${CSS.escape(actor.uuid)}"]`);
+  for ( const root of roots ) {
+    for ( const [key, id] of Object.entries(plan?.assignments ?? {}) ) {
+      const slot = root.querySelector(`.lo-slot[data-lo-slot="${CSS.escape(key)}"]`);
+      if ( !slot || ((slot.dataset.loItem || null) === (id || null)) ) continue;
+      const item = id ? actor.items.get(id) : null;
+      const img = slot.querySelector(".lo-slot-img");
+      if ( img ) {
+        img.src = item ? (item.img || "icons/svg/item-bag.svg") : (SLOT_KINDS[slot.dataset.loKind]?.placeholder ?? img.src);
+        img.classList.toggle("lo-slot-img--placeholder", !item);
+        img.classList.remove("lo-slot-img--ghost");
+      }
+      // The frame and markers belonged to the item that was here; the re-render brings the new ones.
+      for ( const cls of [...slot.classList] ) if ( cls.startsWith("rarity-") ) slot.classList.remove(cls);
+      slot.classList.remove("is-inert", "is-warned", "is-blocked", "is-conflict");
+      slot.classList.toggle("is-filled", !!item);
+      slot.classList.toggle("is-empty", !item);
+      slot.dataset.loPendingItem = id || "";
+      slot.classList.add("is-pending");
+    }
+  }
+}
+
+/**
+ * Run a change with its preview, and put the loadouts back as they are if writing it fails: a preview
+ * the server never confirmed must not stay on screen.
+ * @param {Actor} actor
+ * @param {(preview: Function) => Promise<*>} action
+ * @returns {Promise<*>}
+ */
+async function withPreview(actor, action) {
+  try {
+    return await action(plan => previewPlan(actor, plan));
+  } catch ( err ) {
+    actor.render(false);
+    throw err;
+  }
 }
 
 /* -------------------------------------------- */
@@ -159,7 +212,7 @@ function onKeyDown(event, ctx) {
   if ( !slot || !ctx.editable ) return;
   if ( ["Delete", "Backspace"].includes(event.key) && slot.dataset.loItem ) {
     event.preventDefault();
-    unequipSlot(ctx.actor, slot.dataset.loSlot);
+    withPreview(ctx.actor, preview => unequipSlot(ctx.actor, slot.dataset.loSlot, { preview }));
   }
 }
 
@@ -213,14 +266,16 @@ function createContextMenu(ctx) {
       label: `${MODULE_ID}.menu.unpack`,
       icon: "<i class=\"fa-solid fa-box-open\"></i>",
       visible: target => ctx.editable && inCamp(target),
-      onClick: (_event, target) => unequipSlot(ctx.actor, target.dataset.loSlot)
+      onClick: (_event, target) => withPreview(ctx.actor, preview => unequipSlot(ctx.actor, target.dataset.loSlot, { preview }))
     },
     {
       label: `${MODULE_ID}.menu.unequip`,
       icon: "<i class=\"fa-solid fa-hand\"></i>",
       visible: target => ctx.editable && !inCamp(target),
       onClick: (_event, target) => {
-        if ( target.dataset.loSlot ) return unequipSlot(ctx.actor, target.dataset.loSlot);
+        if ( target.dataset.loSlot ) {
+          return withPreview(ctx.actor, preview => unequipSlot(ctx.actor, target.dataset.loSlot, { preview }));
+        }
         return unequipItem(ctx.actor, itemOf(target));
       }
     }
@@ -290,7 +345,7 @@ async function onDrop(event, ctx) {
   const sameActor = data[MODULE_ID]?.actor === ctx.actor.uuid;
   const sourceKey = sameActor ? (data[MODULE_ID]?.slot ?? null) : null;
   if ( sourceKey === slot.dataset.loSlot ) return;
-  await dropItemOnSlot(ctx.actor, dropped, slot.dataset.loSlot, { sourceKey });
+  await withPreview(ctx.actor, preview => dropItemOnSlot(ctx.actor, dropped, slot.dataset.loSlot, { sourceKey, preview }));
 }
 
 /** Mark every slot as a valid or invalid target for the item being dragged. */
@@ -399,7 +454,7 @@ export async function openPicker(ctx, key) {
     const choice = event.target.closest("[data-lo-choose]");
     if ( !choice ) return;
     const item = ctx.actor.items.get(choice.dataset.loChoose);
-    const done = await equipToSlot(ctx.actor, item, key);
+    const done = await withPreview(ctx.actor, preview => equipToSlot(ctx.actor, item, key, { preview }));
     // A successful equip re-renders the loadout and takes the picker with it; only a refusal leaves
     // it open, where closing it would lose the player's place.
     if ( done && picker.isConnected ) close();

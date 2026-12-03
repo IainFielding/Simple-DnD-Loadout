@@ -171,6 +171,17 @@ async function tabSuite(report, mod, hero) {
   await waitFor(() => root()?.querySelector(`.lo-slot[data-lo-slot="body"].is-filled`), "chain mail on the body slot");
   report.check("equipping from the inventory shows the item on the loadout", true);
   report.equal("AC readout follows dnd5e's computed AC", Number(root().querySelector(".lo-stat--ac .lo-stat-value")?.textContent), hero.system.attributes.ac.value);
+
+  // A hidden tab sits out the sheet's renders, and catches up the moment it is shown again.
+  sheet.changeTab("inventory", "primary");
+  await frame();
+  const hiddenRoot = root();
+  await gear(hero, "chain").update({ "system.equipped": false });
+  await new Promise(r => setTimeout(r, 300));
+  report.check("a change while the tab is hidden leaves the hidden loadout alone", root() === hiddenRoot);
+  sheet.changeTab(TAB, "primary");
+  await waitFor(() => (root() !== hiddenRoot) && root()?.querySelector(`.lo-slot[data-lo-slot="body"].is-empty`), "the shown tab catching up");
+  report.check("showing the tab again brings it up to date", true);
 }
 
 /** The write path against real documents. */

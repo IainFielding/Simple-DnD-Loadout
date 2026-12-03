@@ -39,7 +39,17 @@ export function ensureWorld(worldId, { force = false } = {}) {
   const manifestPath = path.join(dir, "world.json");
   fs.mkdirSync(dir, { recursive: true });
 
-  if ( fs.existsSync(manifestPath) && !force ) return { created: false, dir };
+  if ( fs.existsSync(manifestPath) && !force ) {
+    // A world written by an older harness is verified for one build and stops auto-launching when
+    // core updates. Widen it to the generation, touching nothing else in the manifest.
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    const generation = String(Math.trunc(Number(CORE_VERSION)));
+    if ( manifest.compatibility?.verified !== generation ) {
+      manifest.compatibility = { ...manifest.compatibility, minimum: generation, verified: generation };
+      fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    }
+    return { created: false, dir };
+  }
 
   fs.writeFileSync(manifestPath, `${JSON.stringify({
     id: spec.id,
@@ -48,6 +58,9 @@ export function ensureWorld(worldId, { force = false } = {}) {
     system: SYSTEM,
     coreVersion: CORE_VERSION,
     systemVersion: SYSTEM_VERSION,
+    // Verified for the whole generation: Foundry refuses to auto-launch a world verified for an
+    // older build than the one running, which would stop the harness at every core update.
+    compatibility: { minimum: String(Math.trunc(Number(CORE_VERSION))), verified: String(Math.trunc(Number(CORE_VERSION))) },
     // Left unset so Foundry stamps them itself on first launch.
     lastPlayed: "",
     playtime: 0
