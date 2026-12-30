@@ -82,3 +82,4 @@ they use dnd5e's sheet.
 | `in-world/harness.mjs` | GM page | Tab, equip, kit (ranged, light, instrument, tools), camp clothes, the trinket bar, DOM, gear notes, saved sets, dock, API, settings, chat card and config-window suites |
 | `in-world/player.mjs` | player page | Permissions, and what an unidentified item hides from a player |
 | `in-world/render.mjs` | GM page | The showcase screenshot, and the Ember and Tidy suites |
+| `screenshots.mjs`, `in-world/shots.mjs` | Node, GM page | Retakes the pictures in the main README. Needs the Player's Handbook module and the maintainer's Baldur's Gate 3 compendium installed |
