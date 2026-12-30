@@ -11,9 +11,17 @@
  */
 
 import { MODULE_ID } from "../config.mjs";
+import { SLOT_KINDS } from "./slots.mjs";
 
 /** Item types that can ever go in a slot. Containers and loot never do. */
 export const SLOTTABLE_TYPES = Object.freeze(["weapon", "equipment", "consumable", "tool"]);
+
+/**
+ * Weapon subtypes that are part of the body: a tabaxi's claws, an unarmed strike. dnd5e keeps them
+ * equipped, but they are not held, so they take no hand and are not listed as worn. One pinned to a slot
+ * by flag is taken at its word.
+ */
+export const BODY_WEAPON_SUBTYPES = Object.freeze(["natural"]);
 
 /** dnd5e weapon subtypes that are ranged weapons (`CONFIG.DND5E.weaponTypes`). */
 export const RANGED_WEAPON_SUBTYPES = Object.freeze(["simpleR", "martialR"]);
@@ -68,7 +76,9 @@ export function itemFacts(item) {
   const type = String(item?.type ?? "");
   const subtype = String(system.type?.value ?? "");
   const properties = toArray(system.properties);
+  const slotOverride = readOverride(item);
   const slottable = SLOTTABLE_TYPES.includes(type)
+    && !((type === "weapon") && BODY_WEAPON_SUBTYPES.includes(subtype) && !(slotOverride in SLOT_KINDS))
     && ((type !== "consumable") || WORN_CONSUMABLE_SUBTYPES.includes(subtype))
     && ("equipped" in system);
 
@@ -89,7 +99,7 @@ export function itemFacts(item) {
     rarity: typeof system.rarity === "string" ? system.rarity : "",
     identified: system.identified !== false,
     sort: Number.isFinite(item?.sort) ? item.sort : 0,
-    slotOverride: readOverride(item),
+    slotOverride,
     slottable,
     twoHanded: (type === "weapon") && properties.includes("two"),
     ranged: (type === "weapon") && RANGED_WEAPON_SUBTYPES.includes(subtype),

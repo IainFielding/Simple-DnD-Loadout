@@ -30,7 +30,7 @@
  */
 
 import { accepts, classify } from "./classify.mjs";
-import { isCampSlot } from "./slots.mjs";
+import { adoptKeys, aliasKey, isCampSlot } from "./slots.mjs";
 
 /**
  * @typedef {import("./slots.mjs").SlotInstance & {
@@ -69,6 +69,7 @@ function bySortThenName(a, b) {
  */
 export function resolveLayout({ slots, assignments = {}, items = [], strict = false }) {
   const byId = new Map(items.map(item => [item.id, item]));
+  const chosen = adoptKeys(assignments, slots);
   const cells = slots.map(slot => ({
     ...slot, item: null, pinned: false, blocked: false, blockedBy: null, conflict: false
   }));
@@ -76,7 +77,7 @@ export function resolveLayout({ slots, assignments = {}, items = [], strict = fa
 
   // 1. Honour what the player chose, where it is still true.
   for ( const cell of cells ) {
-    const item = byId.get(assignments?.[cell.key] ?? "");
+    const item = byId.get(chosen[cell.key] ?? "");
     if ( !item?.slottable || used.has(item.id) ) continue;
     // Worn slots show equipped items; camp slots show packed, unequipped ones.
     if ( item.equipped === isCampSlot(cell) ) continue;
@@ -203,6 +204,53 @@ export function snapshot(layout) {
 }
 
 /**
+ * The assignments to store for a plan. The plan speaks for every slot, and says "empty" for one that was
+ * empty before too; but such a slot may still remember an item that is off for now, and that memory is
+ * what brings a cloak unequipped from the inventory back to its slot. So a slot that was and stays empty
+ * keeps what it remembers, unless the plan does something with that very item.
+ *
+ * The first slot of a counted kind is stored under both its names (see `slots.mjs#aliasKey`), so
+ * changing how many there are never brings back an older placement.
+ * @param {Layout} layout  The loadout before the plan.
+ * @param {Record<string, string|null>} stored  The assignments stored now.
+ * @param {Plan} plan
+ * @returns {Record<string, string|null>}
+ */
+export function assignmentsToStore(layout, stored, plan) {
+  const remembered = adoptKeys(stored, layout.cells);
+  const touched = new Set([
+    ...Object.values(plan.assignments), ...plan.equip, ...plan.unequip, ...plan.removed.map(r => r.item.id)
+  ]);
+  const next = { ...plan.assignments };
+  for ( const cell of layout.cells ) {
+    const id = remembered[cell.key];
+    if ( !next[cell.key] && !cell.item && id && !touched.has(id) ) next[cell.key] = id;
+    const alias = aliasKey(cell);
+    if ( alias ) next[alias] = next[cell.key] ?? null;
+  }
+  return next;
+}
+
+/**
+ * What a change of layout comes to, slot by slot: what is in a slot it was not in, and what is no longer
+ * worn or packed anywhere. An item that moved is only placed, never removed.
+ * @param {Layout} before
+ * @param {Layout} after
+ * @returns {{placed: {item: object, key: string}[], removed: {item: object, key: string|null}[]}}
+ *   `key` is null for an item that was under Also Worn.
+ */
+export function diffLayouts(before, after) {
+  const shown = new Set([...after.cells.map(c => c.item?.id), ...after.unslotted.map(item => item.id)]);
+  const previous = snapshot(before);
+  const placed = [];
+  const removed = [];
+  for ( const { key, item } of before.cells ) if ( item && !shown.has(item.id) ) removed.push({ item, key });
+  for ( const item of before.unslotted ) if ( !shown.has(item.id) ) removed.push({ item, key: null });
+  for ( const { key, item } of after.cells ) if ( item && (previous[key] !== item.id) ) placed.push({ item, key });
+  return { placed, removed };
+}
+
+/**
  * @typedef {object} Plan
  * @property {Record<string, string|null>} assignments  The complete next assignments map.
  * @property {string[]} equip     Item ids to mark `system.equipped = true`.
@@ -220,7 +268,8 @@ export function snapshot(layout) {
  *
  * - **Into an empty slot**: it goes there, and is marked equipped if it was not.
  * - **Onto an occupied slot**: the occupant comes off (unequipped) — unless the item was dragged
- *   *from another slot* and the occupant fits back where it came from, in which case they swap.
+ *   *from another slot* and the occupant fits back where it came from, in which case they swap. A
+ *   two-handed occupant fits a main hand only while that pair's off hand is empty.
  * - **An item already in a different slot** moves rather than duplicating.
  * - **A two-handed weapon into a main hand** clears that pair's off hand — the melee off hand, or
  *   `ranged-2` for a bow in `ranged-1`.
@@ -246,7 +295,8 @@ export function planPlace(layout, { targetKey, item, sourceKey = null }) {
 
   const next = snapshot(layout);
   const itemsById = new Map(layout.cells.filter(c => c.item).map(c => [c.item.id, c.item]));
-  const placed = [{ item, key: targetKey }];
+  // An item already in the slot is not placed there again, though the plan may still clear its off hand.
+  const placed = target.item?.id === item.id ? [] : [{ item, key: targetKey }];
   const removed = [];
   const involved = new Map([[item.id, item]]);
 
@@ -259,11 +309,14 @@ export function planPlace(layout, { targetKey, item, sourceKey = null }) {
   if ( occupantId && (occupantId !== item.id) ) {
     const occupant = itemsById.get(occupantId);
     const source = sourceKey && (sourceKey !== targetKey) ? cell(sourceKey) : null;
-    // A two-handed occupant can never be swapped into an off hand: it comes off instead.
-    const sourceIsOff = !!source && pairs.some(p => p.off === source);
+    // A two-handed occupant can never be swapped into an off hand, nor into a main hand whose off hand
+    // is in use: it comes off instead.
+    const asOff = pairs.find(p => p.off === source);
+    const asMain = pairs.find(p => p.main === source);
+    const gripOk = !occupant.twoHanded || (!asOff && !(asMain && next[asMain.off.key]));
     const swapOk = source && (next[sourceKey] === null)
       && accepts(source.kind, occupant, { strict: layout.strict }).ok
-      && !(sourceIsOff && occupant.twoHanded);
+      && gripOk;
     involved.set(occupant.id, occupant);
     if ( swapOk ) {
       next[sourceKey] = occupant.id;

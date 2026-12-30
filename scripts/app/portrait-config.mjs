@@ -37,16 +37,23 @@ export class PortraitConfig extends HandlebarsApplicationMixin(DocumentSheetV2) 
     return t("portrait.title", { actor: this.document.name });
   }
 
+  /**
+   * What the fields hold once the user has changed any of them. The window redraws whenever the character
+   * changes, and must come back with their choices rather than the saved ones.
+   * @type {{src?: string, fit?: string, focus?: number}|null}
+   */
+  #draft = null;
+
   /** @override */
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
-    const stored = this.document.getFlag(MODULE_ID, FLAGS.portrait) ?? {};
-    const effective = portraitFor(this.document);
+    const values = this.#draft ?? this.document.getFlag(MODULE_ID, FLAGS.portrait) ?? {};
+    const effective = portraitFor(this.document, values);
     const base = `flags.${MODULE_ID}.${FLAGS.portrait}`;
     return {
       ...context,
       names: { src: `${base}.src`, fit: `${base}.fit`, focus: `${base}.focus` },
-      src: stored.src ?? "",
+      src: values.src ?? "",
       actorImg: this.document.img,
       preview: effective,
       fitOptions: [
@@ -68,13 +75,14 @@ export class PortraitConfig extends HandlebarsApplicationMixin(DocumentSheetV2) 
     // is the window's own element and outlives re-renders, so this is bound once; the image is looked
     // up on each change because a re-render replaces it.
     const read = () => {
+      const data = new foundry.applications.ux.FormDataExtended(this.form).object;
+      this.#draft = foundry.utils.getProperty(foundry.utils.expandObject(data), `flags.${MODULE_ID}.${FLAGS.portrait}`) ?? {};
       const img = this.element?.querySelector(".lo-portrait-preview img");
       if ( !img ) return;
-      const data = new foundry.applications.ux.FormDataExtended(this.form).object;
-      const flag = foundry.utils.getProperty(foundry.utils.expandObject(data), `flags.${MODULE_ID}.${FLAGS.portrait}`) ?? {};
-      img.src = flag.src || this.document.img || "icons/svg/mystery-man.svg";
-      img.style.objectFit = flag.fit === "contain" ? "contain" : "cover";
-      img.style.objectPosition = `50% ${Number(flag.focus ?? 20)}%`;
+      const { src, fit, focus } = portraitFor(this.document, this.#draft);
+      img.src = src;
+      img.style.objectFit = fit;
+      img.style.objectPosition = `50% ${focus}%`;
     };
     this.form.addEventListener("change", read);
     this.form.addEventListener("input", read);

@@ -117,6 +117,7 @@ export async function all() {
   const results = {};
   const suites = {
     tabSuite, equipSuite, kitSuite, campSuite, barSuite, domSuite, clickSuite, gearSuite, setsSuite, dockSuite,
+    dragSuite, keySuite, drawerSuite, refusalSuite, windowSuite,
     otherSheetSuite, apiSuite, settingsSuite, chatSuite,
     configSuite
   };
@@ -904,6 +905,252 @@ async function dockSuite(report, mod, hero) {
   const controls = [...sheet._headerControlButtons()].map(c => c.action);
   report.check("the sheet header offers the Loadout control", controls.includes("sogromLoadout"), controls.join(", "));
   await sheet.close();
+}
+
+/** Start a drag on an element, as the browser would, and return the transfer to drop it with. */
+export async function startDrag(element) {
+  const dataTransfer = new DataTransfer();
+  element.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }));
+  // dnd5e records the drag a moment after it starts.
+  await new Promise(r => setTimeout(r, 50));
+  return dataTransfer;
+}
+
+/** Drop on an element and end the drag. */
+export async function finishDrag(source, target, dataTransfer) {
+  for ( const type of ["dragenter", "dragover", "drop"] ) {
+    target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  }
+  source.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer }));
+  // Long enough for a wrong copy to have been created.
+  await new Promise(r => setTimeout(r, 600));
+}
+
+/** Dragging something off a slot and letting go anywhere but on another slot never duplicates it. */
+async function dragSuite(report, mod, hero) {
+  const api = game.modules.get(MODULE).api;
+  const sword = gear(hero, "longsword");
+  await api.equip(hero, sword, "mainHand");
+  const { sheet, root } = await openTab(hero);
+  const swords = () => hero.items.filter(i => i.name === sword.name).length;
+  const slot = () => root()?.querySelector('.lo-slot[data-lo-slot="mainHand"].is-filled');
+  try {
+    await waitFor(slot, "the sword in hand");
+    const before = hero.items.size;
+    let source = slot();
+    await finishDrag(source, root(), await startDrag(source));
+    report.equal("letting go between the slots duplicates nothing", [swords(), hero.items.size], [1, before]);
+    report.check("…and leaves the item where it was", slotItem(mod, hero, "mainHand") === sword.id);
+    report.check("…and the slots stop glowing", !root().querySelector(".is-drop-ok, .is-drop-bad, .is-dragging"));
+
+    source = slot();
+    const inventory = sheet.element.querySelector('section.tab[data-tab="inventory"]');
+    await finishDrag(source, inventory, await startDrag(source));
+    report.equal("dropping it on the sheet's inventory moves rather than copies", [swords(), hero.items.size], [1, before]);
+    report.check("the drag is over for dnd5e's own sheets too", !CONFIG.ux.DragDrop.getPayload?.({}));
+  } finally {
+    await sheet.close();
+  }
+}
+
+/** Delete on the loadout is the loadout's alone: Foundry would delete the selected tokens. */
+async function keySuite(report, mod, hero) {
+  const api = game.modules.get(MODULE).api;
+  const boots = gear(hero, "boots");
+  await api.equip(hero, boots, "feet");
+  const { sheet, root } = await openTab(hero);
+  const slot = key => root()?.querySelector(`.lo-slot[data-lo-slot="${key}"]`);
+  let reached = 0;
+  const listener = event => { if ( ["Delete", "Backspace"].includes(event.key) ) reached++; };
+  window.addEventListener("keydown", listener);
+  const press = (target, key, options = {}) => {
+    target.focus();
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, ...options }));
+  };
+  try {
+    await waitFor(() => slot("feet")?.classList.contains("is-filled"), "the boots on");
+    press(slot("head"), "Delete");
+    press(slot("head"), "Backspace");
+    press(slot("feet"), "Delete", { repeat: true });
+    await new Promise(r => setTimeout(r, 300));
+    report.check("a held Delete does not unequip", boots.system.equipped);
+    const filled = slot("feet");
+    press(filled, "Delete");
+    press(filled, "Delete");
+    await waitFor(() => !boots.system.equipped, "Delete to unequip");
+    report.equal("Delete and Backspace on any slot never reach Foundry's own keys", reached, 0);
+
+    slot("head").click();
+    const search = await waitFor(() => root()?.querySelector(".lo-picker-search"), "the picker");
+    const event = new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true });
+    search.dispatchEvent(event);
+    report.check("Backspace still works in the picker's search", !event.defaultPrevented);
+  } finally {
+    window.removeEventListener("keydown", listener);
+    await sheet.close();
+  }
+}
+
+/** A drawer survives the loadout being redrawn under it, and changes it doesn't show don't redraw it. */
+async function drawerSuite(report, mod, hero) {
+  const api = game.modules.get(MODULE).api;
+  const hp = hero.system._source?.attributes?.hp?.value ?? hero._source.system.attributes.hp.value;
+  const { sheet, root } = await openTab(hero);
+  let dock = null;
+  try {
+    const shown = root();
+    await hero.update({ "system.attributes.hp.value": (hp || 0) + 1 });
+    await new Promise(r => setTimeout(r, 300));
+    report.check("a hit point change leaves the shown Loadout tab alone", root() === shown);
+
+    const survives = async (label, current) => {
+      current().querySelector("[data-lo-action='sets']").click();
+      const drawer = await waitFor(() => current()?.querySelector(".lo-sets"), `the sets drawer in ${label}`);
+      const field = drawer.querySelector(".lo-sets-name");
+      field.focus();
+      field.value = "Half typed";
+      const old = current();
+      const boots = gear(hero, "boots");
+      await boots.update({ "system.equipped": !boots.system.equipped });
+      await waitFor(() => (current() !== old) && current()?.querySelector(".lo-sets"), `${label} to redraw with its drawer`);
+      const input = current().querySelector(".lo-sets-name");
+      report.equal(`in ${label}, a redraw keeps the drawer and what was typed`, input.value, "Half typed");
+      report.check("…and the focus", document.activeElement === input);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await boots.update({ "system.equipped": !boots.system.equipped });
+      await new Promise(r => setTimeout(r, 400));
+      report.check("…and a closed drawer stays closed", !current().querySelector(".lo-picker"));
+    };
+    await survives("the tab", root);
+    dock = await mod.dock.LoadoutDock.open(sheet);
+    await survives("the dock", () => dock.element?.querySelector(".sogrom-loadout"));
+    await dock.close();
+    dock = null;
+
+    // The picker, with a search; then a double click on a choice.
+    root().querySelector('.lo-slot[data-lo-slot="ring-1"]').click();
+    const picker = await waitFor(() => root()?.querySelector(".lo-picker"), "the ring picker");
+    const search = picker.querySelector(".lo-picker-search");
+    search.value = "warm";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    const old = root();
+    await gear(hero, "boots").update({ "system.equipped": true });
+    await waitFor(() => (root() !== old) && root()?.querySelector(".lo-picker-search")?.value === "warm", "the picker after a redraw");
+    report.equal("a redraw keeps the picker's search filtering",
+      [...root().querySelectorAll(".lo-picker li:not([hidden]) .lo-picker-name")].map(n => n.textContent.trim()), ["Ring of Warmth"]);
+    const equipped = [];
+    const hook = Hooks.on(api.HOOKS.equipped, p => equipped.push(p.slot));
+    const choice = root().querySelector(`[data-lo-choose="${gear(hero, "ringWarmth").id}"]`);
+    choice.click();
+    choice.click();
+    await waitFor(() => gear(hero, "ringWarmth").system.equipped && !root()?.querySelector(".lo-picker"), "the ring on and the picker gone");
+    await new Promise(r => setTimeout(r, 400));
+    Hooks.off(api.HOOKS.equipped, hook);
+    report.equal("a double click on a choice equips once", equipped, ["ring-1"]);
+    report.check("…and the picker does not come back", !root().querySelector(".lo-picker"));
+  } finally {
+    await dock?.close();
+    await hero.update({ "system.attributes.hp.value": hp });
+    await sheet.close();
+  }
+}
+
+/** Another module cancelling a write: nothing is claimed, and nothing false stays on screen. */
+async function refusalSuite(report, mod, hero) {
+  const api = game.modules.get(MODULE).api;
+  const { sheet, root } = await openTab(hero);
+  const fired = [];
+  const hooks = [[api.HOOKS.equipped, Hooks.on(api.HOOKS.equipped, () => fired.push("equipped"))]];
+  const blockWrites = Hooks.on("preUpdateItem", (item, changes) => (item.parent === hero) && ("equipped" in (changes.system ?? {})) ? false : undefined);
+  hooks.push(["preUpdateItem", blockWrites]);
+  let world = null;
+  try {
+    const slot = root().querySelector('.lo-slot[data-lo-slot="feet"]');
+    dropOn(slot, { type: "Item", uuid: gear(hero, "boots").uuid });
+    await new Promise(r => setTimeout(r, 800));
+    report.check("a cancelled equip leaves the slot empty on screen",
+      !!root().querySelector('.lo-slot[data-lo-slot="feet"].is-empty:not(.is-pending)'));
+    report.equal("…api.equip says nothing changed", await api.equip(hero, gear(hero, "boots"), "feet"), false);
+    report.equal("…and no equipped hook fires", fired, []);
+    Hooks.off("preUpdateItem", blockWrites);
+
+    world = await Item.create({ name: "[e2e] Vetoed Boots", type: "equipment", img: "icons/equipment/feet/boots-leather-green.webp",
+      system: { type: { value: "wondrous" } } });
+    const veto = Hooks.on(api.HOOKS.preEquip, () => false);
+    hooks.push([api.HOOKS.preEquip, veto]);
+    const before = hero.items.size;
+    dropOn(root().querySelector('.lo-slot[data-lo-slot="feet"]'), { type: "Item", uuid: world.uuid });
+    await new Promise(r => setTimeout(r, 1000));
+    report.equal("a vetoed drop from the sidebar leaves no copy in the inventory", hero.items.size, before);
+  } finally {
+    for ( const [name, id] of hooks ) Hooks.off(name, id);
+    await world?.delete();
+    await sheet.close();
+  }
+}
+
+/** The windows around the loadout: a missing tab, unsaved portrait choices, a locked actor, a detached sheet. */
+async function windowSuite(report, mod, hero) {
+  const api = game.modules.get(MODULE).api;
+  const { LoadoutDock, canDock } = mod.dock;
+  const { sheet } = await openTab(hero);
+  const Sheet = sheet.constructor;
+  try {
+    // openTab on a sheet that has no Loadout tab, as when the GM switched it off.
+    sheet.changeTab("features", "primary");
+    const own = Object.getOwnPropertyDescriptor(Sheet, "PARTS");
+    const parts = Object.fromEntries(Object.entries(Sheet.PARTS).filter(([id]) => id !== TAB));
+    Object.defineProperty(Sheet, "PARTS", { value: parts, configurable: true, writable: true });
+    try {
+      await api.openTab(hero);
+    } finally {
+      if ( own ) Object.defineProperty(Sheet, "PARTS", own);
+      else delete Sheet.PARTS;
+    }
+    report.equal("openTab leaves a sheet without the tab on the tab it shows", sheet.tabGroups.primary, "features");
+
+    // Portrait choices not saved yet.
+    const { PortraitConfig } = await import(`${BASE}/app/portrait-config.mjs`);
+    const portrait = new PortraitConfig({ document: hero });
+    await portrait.render({ force: true });
+    const select = () => portrait.element.querySelector("select");
+    const first = await waitFor(select, "the portrait form");
+    first.value = "contain";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    await portrait.render();
+    await waitFor(() => select() !== first, "the portrait form to redraw");
+    report.equal("a redraw keeps an unsaved portrait choice", select().value, "contain");
+    report.equal("…in the preview too", portrait.element.querySelector(".lo-portrait-preview img").style.objectFit, "contain");
+    await portrait.close();
+    report.check("…and saves nothing by itself", !hero.getFlag(MODULE, "portrait")?.fit);
+
+    // An actor in a locked compendium can be looked at, not changed.
+    let stored = null;
+    for ( const pack of game.packs.filter(p => (p.documentName === "Actor") && p.locked) ) {
+      const entry = [...(await pack.getIndex())].find(i => i.type === "character");
+      if ( entry ) stored = await pack.getDocument(entry._id);
+      if ( stored ) break;
+    }
+    report.check("there is a character in a locked compendium to look at", stored?.isOwner);
+    if ( stored ) {
+      await stored.sheet.render({ force: true });
+      const readOnly = await LoadoutDock.open(stored.sheet);
+      report.check("the dock is read-only for it", !!readOnly.element.querySelector(".lo-slot")
+        && !readOnly.element.querySelector("[data-lo-action='sets']") && !readOnly.element.querySelector(".lo-slot[draggable='true']"));
+      await stored.sheet.close();
+    }
+
+    // Foundry can move the sheet to a browser window of its own.
+    const dock = await LoadoutDock.open(sheet);
+    await waitFor(() => dock.rendered, "the dock");
+    await sheet.detachWindow();
+    await waitFor(() => sheet.element.ownerDocument !== document, "the sheet to detach");
+    await waitFor(() => !LoadoutDock.for(sheet), "the dock to close");
+    report.check("detaching the sheet closes its dock", !dock.rendered);
+    report.check("a detached sheet offers no dock", !canDock(sheet) && (await LoadoutDock.open(sheet)) === null);
+  } finally {
+    await sheet.close();
+  }
 }
 
 /** The public API, as another module would use it. */

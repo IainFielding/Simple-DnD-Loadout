@@ -24,7 +24,8 @@ const DEFAULT_PORTRAIT = "icons/svg/mystery-man.svg";
 /**
  * Read an actor's layout.
  * @param {Actor} actor
- * @returns {{layout: import("../data/layout.mjs").Layout, items: import("../data/item-facts.mjs").ItemFacts[], counts: object}}
+ * @returns {{layout: import("../data/layout.mjs").Layout, items: import("../data/item-facts.mjs").ItemFacts[], counts: object, assignments: object}}
+ *   `assignments` is the stored flag as it is, remembered slots included.
  */
 export function readLayout(actor) {
   const layoutSetting = normaliseLayout(setting(SETTINGS.slotLayout));
@@ -37,7 +38,7 @@ export function readLayout(actor) {
     strict: !!setting(SETTINGS.strictSlots)
   });
   const counts = { ring: layoutSetting.rings, trinket: layoutSetting.trinkets, ranged: layoutSetting.ranged };
-  return { layout, items, counts };
+  return { layout, items, counts, assignments };
 }
 
 /**
@@ -184,9 +185,23 @@ export function buildSetsContext(actor) {
   };
 }
 
-/** Portrait source and framing, from the actor's flag or its own image. */
-export function portraitFor(actor) {
-  const flag = actor?.getFlag?.(MODULE_ID, FLAGS.portrait) ?? {};
+/**
+ * Whether a user may change this actor's loadout: an owner, and not in a locked compendium. The same
+ * test as DocumentSheetV2#isEditable, made from the actor, for the places that have no sheet to ask.
+ * @param {Actor} actor
+ * @returns {boolean}
+ */
+export function loadoutEditable(actor) {
+  if ( !actor?.isOwner ) return false;
+  return !(actor.pack && game.packs?.get(actor.pack)?.locked);
+}
+
+/**
+ * Portrait source and framing, from the actor's flag or its own image.
+ * @param {Actor} actor
+ * @param {{src?: string, fit?: string, focus?: number}} [flag]  Settings not saved yet, to show instead.
+ */
+export function portraitFor(actor, flag = actor?.getFlag?.(MODULE_ID, FLAGS.portrait) ?? {}) {
   const focus = Number.isFinite(Number(flag.focus)) ? Math.min(100, Math.max(0, Number(flag.focus))) : 20;
   const src = flag.src || actor?.img || DEFAULT_PORTRAIT;
   return {

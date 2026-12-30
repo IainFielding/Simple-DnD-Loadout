@@ -147,6 +147,37 @@ export function slotKey(kind, index, count) {
 }
 
 /**
+ * The other key the first slot of a counted kind has gone by. One ring slot is stored as `ring`, two as
+ * `ring-1` and `ring-2`, so changing the count between one and more renames the first slot; what a
+ * character had in it is found again under this key.
+ * @param {{key: string, kind: string, index: number}} slot
+ * @returns {string|null}  Null for a slot whose key never changes.
+ */
+export function aliasKey(slot) {
+  if ( !COUNTED_KINDS.includes(slot.kind) || (slot.index !== 1) ) return null;
+  return slot.key === slot.kind ? `${slot.kind}-1` : slot.kind;
+}
+
+/**
+ * A copy of a slot-keyed map (stored assignments, a saved set) that uses the keys the slots have now. An
+ * entry the slot has under its own key, even an empty one, is newer and wins.
+ * @template T
+ * @param {Record<string, T>} map
+ * @param {{key: string, kind: string, index: number}[]} slots
+ * @returns {Record<string, T>}
+ */
+export function adoptKeys(map, slots) {
+  const adopted = { ...map };
+  for ( const slot of slots ) {
+    const alias = aliasKey(slot);
+    if ( !alias || !(alias in adopted) ) continue;
+    if ( adopted[slot.key] === undefined ) adopted[slot.key] = adopted[alias];
+    delete adopted[alias];
+  }
+  return adopted;
+}
+
+/**
  * The kind a slot key belongs to: `"ring-2"` → `"ring"`, `"head"` → `"head"`.
  * @param {string} key
  * @returns {string|null}  Null for a key that names no known kind.

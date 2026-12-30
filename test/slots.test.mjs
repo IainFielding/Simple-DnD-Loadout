@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CAMP_KINDS, COUNTED_KINDS, MAX_RANGED, MAX_RINGS, MAX_TRINKETS, OPTIONAL_KINDS, SLOT_GROUPS, SLOT_KINDS, TOGGLED_KINDS,
-  buildSlots, isCampSlot, kindOfKey, layoutFromForm, normaliseLayout, slotKey
+  adoptKeys, aliasKey, buildSlots, isCampSlot, kindOfKey, layoutFromForm, normaliseLayout, slotKey
 } from "../scripts/data/slots.mjs";
 
 describe("SLOT_KINDS", () => {
@@ -162,5 +162,23 @@ describe("buildSlots", () => {
       expect(slot.group).toBe(SLOT_KINDS[slot.kind].group);
       expect(slot.placeholder).toBe(SLOT_KINDS[slot.kind].placeholder);
     }
+  });
+});
+
+describe("adoptKeys", () => {
+  const ringSlots = rings => buildSlots({ rings }).filter(s => s.kind === "ring");
+
+  it("finds the first slot of a counted kind under the key it had before the count changed", () => {
+    expect(adoptKeys({ ring: "a", head: "h" }, ringSlots(2))).toEqual({ "ring-1": "a", head: "h" });
+    expect(adoptKeys({ "ring-1": "a", "ring-2": "b" }, ringSlots(1))).toEqual({ ring: "a", "ring-2": "b" });
+  });
+
+  it("prefers the slot's own key, an emptied one included", () => {
+    expect(adoptKeys({ ring: "old", "ring-1": null }, ringSlots(2))).toEqual({ "ring-1": null });
+  });
+
+  it("gives slots that are never renumbered no second key", () => {
+    const slots = buildSlots({ rings: 2 });
+    expect(slots.filter(s => aliasKey(s)).map(s => s.key).sort()).toEqual(["ranged-1", "ring-1", "trinket-1"]);
   });
 });

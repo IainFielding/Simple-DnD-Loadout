@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildSlots } from "../scripts/data/slots.mjs";
 import {
-  candidateKinds, candidatesFor, checkPlacement, handPairs, planPlace, planRemove, resolveLayout, snapshot, suggestSlot
+  assignmentsToStore, candidateKinds, candidatesFor, checkPlacement, handPairs, planPlace, planRemove, resolveLayout, snapshot, suggestSlot
 } from "../scripts/data/layout.mjs";
 import {
-  amulet, boots, chainMail, cloak, dagger, greatsword, handCrossbow, iounStone, leather, longbow, longsword, lute, make,
+  amulet, boots, chainMail, cloak, dagger, greatsword, handCrossbow, iounStone, javelin, leather, longbow, longsword, lute, make,
   potion, ring, shield, smallclothes, smithsTools, softShoes, thievesTools, torch, travelersClothes
 } from "./helpers/items.mjs";
 
@@ -663,5 +663,78 @@ describe("suggestSlot", () => {
 describe("make helper sanity", () => {
   it("gives distinct ids", () => {
     expect(make({ name: "a" }).id).not.toBe(make({ name: "a" }).id);
+  });
+});
+
+describe("a two-handed weapon and swaps", () => {
+  const held = (...pairs) => layoutOf(pairs.map(([item]) => ({ ...item, equipped: true })),
+    Object.fromEntries(pairs.map(([item, key]) => [key, item.id])));
+
+  it("comes off rather than swapping into a main hand whose off hand is in use", () => {
+    const jav = javelin();
+    const guard = shield();
+    const bow = longbow();
+    const layout = held([jav, "mainHand"], [guard, "offHand"], [bow, "ranged-1"]);
+    const plan = planPlace(layout, { targetKey: "ranged-1", item: { ...jav, equipped: true }, sourceKey: "mainHand" });
+    expect(plan.assignments).toMatchObject({ "ranged-1": jav.id, mainHand: null, offHand: guard.id });
+    expect(plan.unequip).toEqual([bow.id]);
+    expect(plan.removed).toEqual([expect.objectContaining({ key: "ranged-1" })]);
+  });
+
+  it("still swaps when that off hand is free", () => {
+    const jav = javelin();
+    const bow = longbow();
+    const layout = held([jav, "mainHand"], [bow, "ranged-1"]);
+    const plan = planPlace(layout, { targetKey: "ranged-1", item: { ...jav, equipped: true }, sourceKey: "mainHand" });
+    expect(plan.assignments).toMatchObject({ "ranged-1": jav.id, mainHand: bow.id });
+    expect(plan.unequip).toEqual([]);
+  });
+});
+
+describe("planPlace, an item already in the slot", () => {
+  it("places nothing", () => {
+    const worn = boots({ equipped: true });
+    const plan = planPlace(layoutOf([worn]), { targetKey: "feet", item: worn });
+    expect([plan.placed, plan.removed, plan.equip, plan.unequip]).toEqual([[], [], [], []]);
+  });
+});
+
+describe("changing how many slots a kind has", () => {
+  it("keeps the first slot's item where it is", () => {
+    const a = ring("Ring A", { equipped: true, sort: 2 });
+    const b = ring("Ring B", { equipped: true, sort: 1 });
+    // B sorts first, so only the stored entry keeps A in the first slot.
+    const grown = layoutOf([a, b], { ring: a.id }, { slots: buildSlots({ rings: 2 }) });
+    expect(snapshot(grown)).toMatchObject({ "ring-1": a.id, "ring-2": b.id });
+    const shrunk = layoutOf([a, b], { "ring-1": a.id, "ring-2": b.id }, { slots: buildSlots({ rings: 1 }) });
+    expect(snapshot(shrunk).ring).toBe(a.id);
+  });
+});
+
+describe("assignmentsToStore", () => {
+  it("keeps what an empty slot remembers, unless the plan uses that item", () => {
+    const mantle = cloak();
+    const shoes = boots();
+    const items = [mantle, shoes];
+    const stored = { back: mantle.id };
+    const layout = layoutOf(items, stored);
+    const wearShoes = planPlace(layout, { targetKey: "feet", item: shoes });
+    expect(assignmentsToStore(layout, stored, wearShoes)).toMatchObject({ back: mantle.id, feet: shoes.id });
+    const cloakElsewhere = planPlace(layout, { targetKey: "trinket-1", item: mantle });
+    expect(assignmentsToStore(layout, stored, cloakElsewhere)).toMatchObject({ back: null, "trinket-1": mantle.id });
+  });
+
+  it("forgets a slot the player empties", () => {
+    const mantle = cloak({ equipped: true });
+    const stored = { back: mantle.id };
+    const layout = layoutOf([mantle], stored);
+    expect(assignmentsToStore(layout, stored, planRemove(layout, "back")).back).toBeNull();
+  });
+
+  it("stores the first slot of a counted kind under both its names", () => {
+    const a = ring("Ring A");
+    const layout = layoutOf([a]);
+    const plan = planPlace(layout, { targetKey: "ring-1", item: a });
+    expect(assignmentsToStore(layout, { ring: "older" }, plan)).toMatchObject({ "ring-1": a.id, ring: a.id });
   });
 });

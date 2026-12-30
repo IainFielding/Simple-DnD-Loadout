@@ -21,7 +21,7 @@
 import { MODULE_ID, SETTINGS, log, setting, t, tpl } from "../config.mjs";
 import { DOCK_WIDTH, dockPosition } from "../data/dock-geometry.mjs";
 import { affectsLoadout } from "../data/render-filter.mjs";
-import { buildLoadoutContext } from "../loadout/context.mjs";
+import { buildLoadoutContext, loadoutEditable } from "../loadout/context.mjs";
 import { bindLoadout, refreshMode } from "../loadout/controller.mjs";
 import { PortraitConfig } from "../app/portrait-config.mjs";
 import { sheetMode } from "./sheet-mode.mjs";
@@ -31,7 +31,8 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 /**
  * Whether a sheet can have a loadout docked to it: a character's framed, positioned sheet. This
  * excludes Ember's fullscreen character-creation sheet, which is an `ActorSheetV2` for characters
- * but has neither a frame nor a position to follow.
+ * but has neither a frame nor a position to follow, and a sheet in a browser window of its own, which
+ * a loadout in this one cannot sit beside.
  * @param {ApplicationV2} sheet
  * @returns {boolean}
  */
@@ -39,7 +40,13 @@ export function canDock(sheet) {
   const actor = sheet?.document;
   if ( !(actor instanceof Actor) || (actor.type !== "character") ) return false;
   if ( !actor.testUserPermission(game.user, "OBSERVER") ) return false;
+  if ( isDetached(sheet) ) return false;
   return (sheet.options?.window?.frame !== false) && (sheet.options?.window?.positioned !== false);
+}
+
+/** Whether an application is in a browser window of its own (Foundry's detached windows). */
+function isDetached(app) {
+  return !!app.element && (app.element.ownerDocument !== document);
 }
 
 export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -128,6 +135,8 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
    * Following once per frame is all the eye can see, and spares a layout read and a move each time.
    */
   #onPosition = () => {
+    // Detaching the sheet moves it to its new window, then positions it there: nothing left to follow.
+    if ( isDetached(this.sheet) ) return void this.close();
     if ( this.#followFrame ) return;
     this.#followFrame = requestAnimationFrame(() => {
       this.#followFrame = null;
@@ -167,7 +176,7 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** @override */
   async _prepareContext(_options) {
-    return buildLoadoutContext(this.actor, { surface: "dock", editable: this.actor.isOwner });
+    return buildLoadoutContext(this.actor, { surface: "dock", editable: loadoutEditable(this.actor) });
   }
 
   /** @override */
@@ -192,7 +201,7 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
     const root = this.element.querySelector(".sogrom-loadout");
     bindLoadout(root, {
       actor: this.actor,
-      editable: this.actor.isOwner,
+      editable: loadoutEditable(this.actor),
       // The dock is part of the sheet it follows, so it uses items when that sheet is in play mode.
       mode: () => sheetMode(this.sheet),
       onPortrait: () => new PortraitConfig({ document: this.actor }).render({ force: true })
@@ -227,10 +236,12 @@ export class LoadoutDock extends HandlebarsApplicationMixin(ApplicationV2) {
   /** Move alongside the sheet. */
   follow() {
     if ( !this.rendered ) return;
-    if ( !this.sheet.rendered || !this.sheet.element ) {
+    if ( !this.sheet.rendered || !this.sheet.element || isDetached(this.sheet) ) {
       this.close();
       return;
     }
+    // A dock given a window of its own stays where the user put it.
+    if ( isDetached(this) ) return;
     const rect = this.sheet.element.getBoundingClientRect();
     const pos = dockPosition({
       sheet: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },

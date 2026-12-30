@@ -131,7 +131,8 @@ async function finishEmberCreation(actor) {
  */
 export async function resetGear(actor) {
   const wanted = new Set(GEAR.map(g => g.name));
-  const strays = actor.items.filter(i => !wanted.has(i.name)).map(i => i.id);
+  // A second item of the same name is a copy some failed run left behind.
+  const strays = actor.items.filter(i => !wanted.has(i.name) || (actor.items.getName(i.name) !== i)).map(i => i.id);
   if ( strays.length ) await actor.deleteEmbeddedDocuments("Item", strays);
 
   const toCreate = [];
