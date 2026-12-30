@@ -102,6 +102,13 @@ for ( const path of manifest.esmodules ?? [] ) requireFile(path, "module.json es
 for ( const path of manifest.styles ?? [] ) requireFile(path, "module.json styles");
 for ( const lang of manifest.languages ?? [] ) requireFile(lang.path, `module.json language "${lang.lang}"`);
 if ( manifest.license ) requireFile(manifest.license, "module.json license");
+// Media paths are served from Foundry's data folder, so they start with the module's own folder.
+for ( const { url } of manifest.media ?? [] ) {
+  if ( /^https:/.test(url) ) continue;
+  const base = `modules/${manifest.id}/`;
+  if ( url?.startsWith(base) ) requireFile(url.slice(base.length), "module.json media");
+  else fail(`module.json media "${url}" does not start with "${base}"`);
+}
 
 // The id is written in two places, and Foundry only loads a module whose folder, manifest id and
 // template paths agree. A mismatch here renders every window as a 404.

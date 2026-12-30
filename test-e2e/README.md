@@ -83,3 +83,4 @@ they use dnd5e's sheet.
 | `in-world/player.mjs` | player page | Permissions, and what an unidentified item hides from a player |
 | `in-world/render.mjs` | GM page | The showcase screenshot, and the Ember and Tidy suites |
 | `screenshots.mjs`, `in-world/shots.mjs` | Node, GM page | Retakes the pictures in the main README. Needs the Player's Handbook module and the maintainer's Baldur's Gate 3 compendium installed |
+| `cover.mjs` | Node | Makes the module's cover, `assets/cover.webp`, from the README's loadout picture. Needs no Foundry |
