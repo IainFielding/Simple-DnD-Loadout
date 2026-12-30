@@ -28,12 +28,28 @@ import {
 const CONTEXTS = new WeakMap();
 
 /**
+ * The context last bound in each window, so a loadout redrawn there can take over the drawer that was
+ * open in the one it replaces (see {@link carryDrawer}).
+ * @type {WeakMap<Element, object>}
+ */
+const LAST_IN_WINDOW = new WeakMap();
+
+/**
  * The drag in progress that started on a loadout. Held here because a `dragover` handler cannot read
  * the drag's data (browsers protect it until `drop`), yet the slots should light up as soon as the
  * drag starts.
  * @type {{uuid: string, actorUuid: string, slot: string|null}|null}
  */
 let activeDrag = null;
+
+/**
+ * Tells the system about drags that start on a loadout. dnd5e's sheets decide between moving and copying
+ * a dropped item from the drag its own DragDrop class last recorded, and copy when it recorded none: an
+ * item let go between two slots, or over the inventory, would be duplicated. Made on first use, because
+ * the system sets its class at init.
+ * @type {DragDrop|null}
+ */
+let systemDrag = null;
 
 /**
  * @param {HTMLElement} root   The `.sogrom-loadout` element.
@@ -46,7 +62,7 @@ let activeDrag = null;
  */
 export function bindLoadout(root, { actor, editable, onPortrait, mode }) {
   if ( !root || CONTEXTS.has(root) ) return;
-  const ctx = { root, actor, editable, onPortrait, mode };
+  const ctx = { root, actor, editable, onPortrait, mode, drawer: null };
   CONTEXTS.set(root, ctx);
   refreshMode(root);
 
@@ -55,7 +71,10 @@ export function bindLoadout(root, { actor, editable, onPortrait, mode }) {
 
   if ( editable ) {
     root.addEventListener("dragstart", event => onDragStart(event, ctx));
-    root.addEventListener("dragend", () => endDrag(root));
+    root.addEventListener("dragend", event => {
+      systemDrag?._handleDragEnd(event);
+      endDrag(root);
+    });
     root.addEventListener("dragenter", event => onDragEnter(event, ctx));
     root.addEventListener("dragover", event => onDragOver(event, ctx));
     root.addEventListener("dragleave", event => onDragLeave(event, ctx));
@@ -63,6 +82,7 @@ export function bindLoadout(root, { actor, editable, onPortrait, mode }) {
   }
 
   createContextMenu(ctx);
+  carryDrawer(ctx);
 }
 
 /**
@@ -208,12 +228,14 @@ function openMenuAt(target, event) {
 }
 
 function onKeyDown(event, ctx) {
+  if ( !["Delete", "Backspace"].includes(event.key) || event.target.matches?.("input, textarea, select") ) return;
+  // Foundry deletes the tokens selected on the canvas with these keys, and a slot is no text field to it.
+  // Pressed anywhere on the loadout they are meant for the loadout, even where they do nothing.
+  event.preventDefault();
+  event.stopPropagation();
   const slot = event.target.closest?.(".lo-slot");
-  if ( !slot || !ctx.editable ) return;
-  if ( ["Delete", "Backspace"].includes(event.key) && slot.dataset.loItem ) {
-    event.preventDefault();
-    withPreview(ctx.actor, preview => unequipSlot(ctx.actor, slot.dataset.loSlot, { preview }));
-  }
+  if ( !slot?.dataset.loItem || !ctx.editable || event.repeat || slot.classList.contains("is-pending") ) return;
+  withPreview(ctx.actor, preview => unequipSlot(ctx.actor, slot.dataset.loSlot, { preview }));
 }
 
 /* -------------------------------------------- */
@@ -299,6 +321,8 @@ function onDragStart(event, ctx) {
     [MODULE_ID]: { actor: ctx.actor.uuid, slot }
   }));
   event.dataTransfer.effectAllowed = "copyMove";
+  systemDrag ??= new foundry.applications.ux.DragDrop.implementation({ callbacks: {} });
+  systemDrag._handleDragStart(event);
   event.stopPropagation();
   source.classList.add("is-dragging");
   highlightFor(ctx, activeDrag.uuid);
@@ -333,8 +357,14 @@ function onDragLeave(event, ctx) {
 
 async function onDrop(event, ctx) {
   const slot = event.target.closest?.(".lo-slot");
-  // Not on a slot: leave the drop to the sheet (an inventory sort, say), but drop our preview.
-  if ( !slot ) return clearHighlight(ctx.root);
+  if ( !slot ) {
+    // One of the loadout's own items let go between the slots stays where it was. Anything else is left
+    // to the sheet, which adds or sorts it; only our preview goes.
+    if ( activeDrag?.actorUuid !== ctx.actor.uuid ) return clearHighlight(ctx.root);
+    event.preventDefault();
+    event.stopPropagation();
+    return endDrag(ctx.root);
+  }
   event.preventDefault();
   event.stopPropagation();
   const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
@@ -399,19 +429,76 @@ function liveContext(ctx, scope) {
 }
 
 /**
+ * Reopen the drawer that was open in the loadout this one replaces. Any change to the character can
+ * redraw the loadout, a companion's update included, and that must not take away a list someone is
+ * choosing from or a name they are typing.
+ * @param {object} ctx  The context just bound.
+ */
+function carryDrawer(ctx) {
+  const scope = ctx.root.closest(".application");
+  if ( !scope ) return;
+  const previous = LAST_IN_WINDOW.get(scope);
+  LAST_IN_WINDOW.set(scope, ctx);
+  const open = previous?.drawer;
+  if ( !open || previous.root.isConnected || (previous.actor !== ctx.actor) || !ctx.editable ) return;
+  previous.drawer = null;
+  // The old element is out of the page but still holds what was typed.
+  const restore = { text: open.input()?.value ?? "", focused: open.focused };
+  if ( open.key ) openPicker(ctx, open.key, restore);
+  else openSets(ctx, restore);
+}
+
+/**
+ * Put back what a carried drawer had in its text field, and the focus it had, unless the user has since
+ * gone elsewhere.
+ * @param {HTMLInputElement|null} input
+ * @param {{text: string, focused: boolean}} restore
+ */
+function restoreDrawer(input, { text, focused }) {
+  if ( !input ) return;
+  if ( text ) {
+    input.value = text;
+    input.dispatchEvent(new Event("input"));
+  }
+  const active = input.ownerDocument.activeElement;
+  if ( focused && (!active || (active === input.ownerDocument.body)) ) input.focus();
+}
+
+/**
  * Show a drawer in the loadout's drawer host, replacing any drawer already open.
+ *
+ * While it is open `ctx.drawer` records it, for {@link carryDrawer}. A drawer about to make a change
+ * that ends it calls `release`, so the redraw which follows does not bring it back, and `keep` if the
+ * change was refused.
  * @param {object} ctx
  * @param {string} html
- * @param {HTMLElement|null} returnFocus  Focused again when the drawer closes.
- * @returns {{drawer: HTMLElement, close: Function}|null}
+ * @param {object} options
+ * @param {HTMLElement|null} options.returnFocus  Focused again when the drawer closes.
+ * @param {string|null} [options.key]     The slot a picker is for; none for the saved sets.
+ * @param {string} options.input          Selector of the drawer's text field.
+ * @returns {{drawer: HTMLElement, close: Function, release: Function, keep: Function}|null}
  */
-function openDrawer(ctx, html, returnFocus) {
+function openDrawer(ctx, html, { returnFocus, key = null, input }) {
   const host = ctx.root.querySelector(".lo-picker-host");
   if ( !host ) return null;
   host.innerHTML = html;
   const drawer = host.firstElementChild;
   ctx.root.classList.add("is-picking");
+  const record = { key, input: () => drawer.querySelector(input), focused: false };
+  const release = () => {
+    if ( ctx.drawer === record ) ctx.drawer = null;
+  };
+  const keep = () => {
+    if ( drawer.isConnected ) ctx.drawer = record;
+  };
+  keep();
+  drawer.addEventListener("focusin", () => record.focused = true);
+  // Focus lost to a redraw taking the drawer away was not moved by the user.
+  drawer.addEventListener("focusout", () => queueMicrotask(() => {
+    if ( drawer.isConnected && !drawer.contains(drawer.ownerDocument.activeElement) ) record.focused = false;
+  }));
   const close = () => {
+    release();
     host.innerHTML = "";
     ctx.root.classList.remove("is-picking");
     returnFocus?.focus();
@@ -431,30 +518,43 @@ function openDrawer(ctx, html, returnFocus) {
   // In the sheet tab the drawer is inside dnd5e's sheet form, which submits on every `change` that
   // reaches it. A drawer's fields are the loadout's own business, never the sheet's.
   drawer.addEventListener("change", event => event.stopPropagation());
-  return { drawer, close };
+  return { drawer, close, release, keep };
 }
 
 /**
  * Open the choose-an-item drawer for a slot.
  * @param {object} ctx
  * @param {string} key
+ * @param {{text: string, focused: boolean}|null} [restore]  From the drawer this one takes over from.
  */
-export async function openPicker(ctx, key) {
+export async function openPicker(ctx, key, restore = null) {
   const context = buildPickerContext(ctx.actor, key);
   if ( !context ) return;
   const scope = ctx.root.closest(".application");
   const html = await foundry.applications.handlebars.renderTemplate(tpl("parts/picker.hbs"), context);
   ctx = liveContext(ctx, scope);
   if ( !ctx ) return;
-  const opened = openDrawer(ctx, html, ctx.root.querySelector(`.lo-slot[data-lo-slot="${CSS.escape(key)}"]`));
+  const opened = openDrawer(ctx, html, {
+    returnFocus: ctx.root.querySelector(`.lo-slot[data-lo-slot="${CSS.escape(key)}"]`), key, input: ".lo-picker-search"
+  });
   if ( !opened ) return;
-  const { drawer: picker, close } = opened;
+  const { drawer: picker, close, release, keep } = opened;
 
+  // One choice at a time: the second click of a double click must not ask again.
+  let busy = false;
   picker.addEventListener("click", async event => {
     const choice = event.target.closest("[data-lo-choose]");
-    if ( !choice ) return;
+    if ( !choice || busy ) return;
     const item = ctx.actor.items.get(choice.dataset.loChoose);
-    const done = await withPreview(ctx.actor, preview => equipToSlot(ctx.actor, item, key, { preview }));
+    busy = true;
+    release();
+    let done = false;
+    try {
+      done = await withPreview(ctx.actor, preview => equipToSlot(ctx.actor, item, key, { preview }));
+    } finally {
+      busy = false;
+      if ( !done ) keep();
+    }
     // A successful equip re-renders the loadout and takes the picker with it; only a refusal leaves
     // it open, where closing it would lose the player's place.
     if ( done && picker.isConnected ) close();
@@ -472,29 +572,40 @@ export async function openPicker(ctx, key) {
     const empty = picker.querySelector(".lo-picker-empty");
     if ( empty ) empty.hidden = shown > 0;
   });
+  if ( restore ) return restoreDrawer(search, restore);
   (search ?? picker.querySelector("button"))?.focus();
 }
 
 /**
  * Open the saved-sets drawer: put a set on, delete one, or save what is worn now.
  * @param {object} ctx
+ * @param {{text: string, focused: boolean}|null} [restore]  From the drawer this one takes over from.
  */
-export async function openSets(ctx) {
+export async function openSets(ctx, restore = null) {
   const scope = ctx.root.closest(".application");
   const html = await foundry.applications.handlebars.renderTemplate(tpl("parts/sets.hbs"), buildSetsContext(ctx.actor));
   ctx = liveContext(ctx, scope);
   if ( !ctx ) return;
-  const opened = openDrawer(ctx, html, ctx.root.querySelector("[data-lo-action='sets']"));
+  const opened = openDrawer(ctx, html, { returnFocus: ctx.root.querySelector("[data-lo-action='sets']"), input: ".lo-sets-name" });
   if ( !opened ) return;
-  const { drawer, close } = opened;
-  // Every change re-renders the loadout, which takes the drawer with it; closing by hand covers the
-  // cases that change nothing.
+  const { drawer, close, release, keep } = opened;
+  // A change re-renders the loadout, which takes the drawer with it; closing by hand covers the cases
+  // that change nothing.
   const closeIfStill = () => drawer.isConnected && close();
+  // One change at a time: the second click of a double click must not ask again.
+  let busy = false;
 
   drawer.addEventListener("click", async event => {
     const apply = event.target.closest("[data-lo-apply-set]");
     if ( apply ) {
-      await applySet(ctx.actor, apply.dataset.loApplySet);
+      if ( busy ) return;
+      busy = true;
+      release();
+      try {
+        await applySet(ctx.actor, apply.dataset.loApplySet);
+      } finally {
+        busy = false;
+      }
       return closeIfStill();
     }
     const remove = event.target.closest("[data-lo-delete-set]");
@@ -512,7 +623,16 @@ export async function openSets(ctx) {
 
   const input = drawer.querySelector(".lo-sets-name");
   const save = async () => {
-    const saved = await saveSet(ctx.actor, input?.value ?? "");
+    if ( busy ) return;
+    busy = true;
+    release();
+    let saved = null;
+    try {
+      saved = await saveSet(ctx.actor, input?.value ?? "");
+    } finally {
+      busy = false;
+      if ( !saved ) keep();
+    }
     if ( saved ) closeIfStill();
     else input?.focus();
   };
@@ -525,5 +645,6 @@ export async function openSets(ctx) {
     save();
   });
 
+  if ( restore ) return restoreDrawer(input, restore);
   (drawer.querySelector(".lo-sets-item.is-current") ?? drawer.querySelector("[data-lo-apply-set]") ?? input)?.focus();
 }

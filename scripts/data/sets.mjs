@@ -18,8 +18,8 @@
  */
 
 import { accepts } from "./classify.mjs";
-import { handPairs, snapshot } from "./layout.mjs";
-import { isCampSlot, kindOfKey } from "./slots.mjs";
+import { diffLayouts, handPairs, resolveLayout, snapshot } from "./layout.mjs";
+import { adoptKeys, isCampSlot, kindOfKey } from "./slots.mjs";
 
 /** Most sets a character keeps. Past this the drawer stops being a quick choice. */
 export const MAX_SETS = 10;
@@ -159,8 +159,9 @@ export function matchingSet(sets, layout) {
   const current = snapshot(layout);
   const unslotted = new Set(layout.unslotted.map(item => item.id));
   return sets.find(set => {
-    const keys = new Set([...Object.keys(current), ...Object.keys(set.slots)]);
-    for ( const key of keys ) if ( (set.slots[key] ?? null) !== (current[key] ?? null) ) return false;
+    const saved = adoptKeys(set.slots, layout.cells);
+    const keys = new Set([...Object.keys(current), ...Object.keys(saved)]);
+    for ( const key of keys ) if ( (saved[key] ?? null) !== (current[key] ?? null) ) return false;
     return (set.alsoWorn.length === unslotted.size) && set.alsoWorn.every(id => unslotted.has(id));
   }) ?? null;
 }
@@ -177,7 +178,8 @@ export function matchingSet(sets, layout) {
 export function planApplySet(layout, items, set) {
   const byId = new Map(items.map(item => [item.id, item]));
   const pairs = handPairs(layout.cells);
-  const previous = snapshot(layout);
+  // Saved slots by the keys they have now, should the GM have changed how many there are.
+  const saved = adoptKeys(set.slots, layout.cells);
   const next = Object.fromEntries(layout.cells.map(cell => [cell.key, null]));
   const wear = new Set();
   const missing = new Set();
@@ -204,6 +206,8 @@ export function planApplySet(layout, items, set) {
   const lookup = id => {
     const item = byId.get(id);
     if ( item?.slottable ) return item;
+    // Still carried, but no longer something the loadout holds: skipped, and not missing.
+    if ( item ) return null;
     const again = relinked[id] ? byId.get(relinked[id]) : findAgain(id);
     if ( again ) return again;
     missing.add(set.names?.[id] || id);
@@ -213,7 +217,7 @@ export function planApplySet(layout, items, set) {
   // Cells run main hand before off hand in each pair, so the off hand is judged against the main
   // hand this set puts on, not the one being taken off.
   for ( const cell of layout.cells ) {
-    const savedId = set.slots[cell.key];
+    const savedId = saved[cell.key];
     if ( !savedId ) continue;
     const item = lookup(savedId);
     if ( !item || placedIds.has(item.id) ) continue;
@@ -231,7 +235,7 @@ export function planApplySet(layout, items, set) {
   }
 
   // Saved slots the layout no longer has: the items are still worn, wherever they now fit.
-  for ( const [key, savedId] of Object.entries(set.slots) ) {
+  for ( const [key, savedId] of Object.entries(saved) ) {
     if ( key in next ) continue;
     const kind = kindOfKey(key);
     const item = lookup(savedId);
@@ -251,16 +255,15 @@ export function planApplySet(layout, items, set) {
     else if ( !shouldWear && item.equipped ) unequip.push(item.id);
   }
 
-  const placed = [];
-  const removed = [];
-  for ( const key of Object.keys(next) ) {
-    if ( previous[key] === next[key] ) continue;
-    if ( previous[key] ) removed.push({ item: byId.get(previous[key]), key });
-    if ( next[key] ) placed.push({ item: byId.get(next[key]), key });
-  }
-  // Also Worn items coming off were in no slot.
-  for ( const item of layout.unslotted ) if ( unequip.includes(item.id) ) removed.push({ item, key: null });
-
+  // What the loadout will show, rather than what was asked for: an item the set wears but its slot will
+  // not take lands wherever it fits, and may not move at all.
+  const after = resolveLayout({
+    slots: layout.cells,
+    assignments: next,
+    items: items.map(item => (item.slottable ? { ...item, equipped: wear.has(item.id) } : item)),
+    strict: layout.strict
+  });
+  const { placed, removed } = diffLayouts(layout, after);
   const unchanged = !equip.length && !unequip.length && !placed.length && !removed.length;
   return { assignments: next, equip, unequip, placed, removed, missing: [...missing], relinked, unchanged };
 }

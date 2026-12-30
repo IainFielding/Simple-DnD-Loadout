@@ -83,6 +83,10 @@ export function fakeActor({ items = [], slots = {}, isOwner = true, attributes =
       actor.writes.push({ op: "items.update", type, updates, options });
       for ( const { _id, ...changes } of updates ) applyItemChanges(actor.items.get(_id), changes);
     },
+    async deleteEmbeddedDocuments(type, ids) {
+      actor.writes.push({ op: "items.delete", type, ids });
+      for ( const id of ids ) actor.items.delete(id);
+    },
     async createEmbeddedDocuments(type, data) {
       actor.writes.push({ op: "items.create", type, data });
       const created = data.map(d => {

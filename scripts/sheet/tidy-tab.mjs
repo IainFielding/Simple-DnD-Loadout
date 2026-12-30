@@ -12,23 +12,11 @@
  */
 
 import { log, t, tpl } from "../config.mjs";
-import { buildLoadoutContext } from "../loadout/context.mjs";
+import { buildLoadoutContext, loadoutEditable } from "../loadout/context.mjs";
 import { bindLoadout } from "../loadout/controller.mjs";
 import { PortraitConfig } from "../app/portrait-config.mjs";
 import { TAB_ID } from "./tab.mjs";
 import { TIDY_ID, sheetMode } from "./sheet-mode.mjs";
-
-/**
- * Whether a user may change this actor's loadout: an owner, and not in a locked compendium. The same
- * test as DocumentSheetV2#isEditable, made from the actor, because Tidy's `getData` gets the sheet's
- * context rather than the sheet.
- * @param {Actor} actor
- * @returns {boolean}
- */
-export function loadoutEditable(actor) {
-  if ( !actor?.isOwner ) return false;
-  return !(actor.pack && game.packs?.get(actor.pack)?.locked);
-}
 
 /**
  * Listen for Tidy's API and register the tab. Safe to call at init whether or not Tidy is installed:

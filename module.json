@@ -48,5 +48,12 @@
   "url": "#{URL}#",
   "manifest": "#{MANIFEST}#",
   "download": "#{DOWNLOAD}#",
-  "license": "LICENSE"
+  "license": "LICENSE",
+  "media": [
+    {
+      "type": "setup",
+      "url": "modules/sogrom-simple-dnd5e-loadout/assets/cover.webp",
+      "loop": false
+    }
+  ]
 }

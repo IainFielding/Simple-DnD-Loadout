@@ -10,7 +10,6 @@ import { HOOKS, MODULE_ID } from "./config.mjs";
 import { SLOT_KINDS } from "./data/slots.mjs";
 import { classify } from "./data/classify.mjs";
 import { itemFacts } from "./data/item-facts.mjs";
-import { suggestSlot } from "./data/layout.mjs";
 import { readLayout, readSets } from "./loadout/context.mjs";
 import { applySet, deleteSet, equipToSlot, saveSet, unequipItem, unequipSlot } from "./loadout/actions.mjs";
 import { LoadoutDock, canDock } from "./sheet/dock.mjs";
@@ -49,20 +48,15 @@ export function createApi() {
 
     /**
      * Put an owned item in a slot, or in its best slot when none is named. Follows exactly the
-     * rules a player dragging it would, including the `preEquip` veto.
+     * rules a player dragging it would, including the `preEquip` veto. An item already in that slot
+     * changes nothing.
      * @param {Actor} actor
      * @param {Item} item
      * @param {string} [slotKey]
      * @returns {Promise<boolean>}  Whether the loadout changed.
      */
     async equip(actor, item, slotKey) {
-      let key = slotKey;
-      if ( !key ) {
-        const { layout } = readLayout(actor);
-        key = suggestSlot(layout, itemFacts(item));
-      }
-      if ( !key ) return false;
-      return equipToSlot(actor, item, key, { notify: false });
+      return equipToSlot(actor, item, slotKey || null, { notify: false });
     },
 
     /**

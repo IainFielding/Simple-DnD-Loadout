@@ -197,3 +197,35 @@ describe("planApplySet", () => {
     expect(plan.unequip).toEqual([shoes.id]);
   });
 });
+
+describe("planApplySet, what really changes", () => {
+  it("does not report an item its slot won't take but which stays on", () => {
+    // Saved in lenient mode with the boots in a glove slot; strict mode puts them back on the feet.
+    const shoes = wearing(boots());
+    const set = { id: "s", name: "Odd", slots: { hands: shoes.id }, alsoWorn: [], names: {} };
+    const plan = planApplySet(layoutOf([shoes], { strict: true }), [shoes], set);
+    expect([plan.placed, plan.removed, plan.unchanged]).toEqual([[], [], true]);
+  });
+
+  it("reports an item where it lands when its saved slot is gone", () => {
+    const r3 = ring("Ring C");
+    const set = { id: "s", name: "Rings", slots: { "ring-3": r3.id }, alsoWorn: [], names: {} };
+    expect(planApplySet(layoutOf([r3]), [r3], set).placed.map(p => p.key)).toEqual(["ring-1"]);
+  });
+
+  it("skips a natural weapon saved by an earlier version without calling it missing", () => {
+    const claws = make({ name: "Claws", type: "weapon", subtype: "natural", equipped: true });
+    const set = { id: "s", name: "Old", slots: { mainHand: claws.id }, alsoWorn: [], names: { [claws.id]: "Claws" } };
+    const plan = planApplySet(layoutOf([claws]), [claws], set);
+    expect([plan.missing, plan.unequip, plan.assignments.mainHand]).toEqual([[], [], null]);
+  });
+
+  it("puts a set back on after the ring slots went from one to two, and recognises it", () => {
+    const a = ring("Ring A", { sort: 2 });
+    const set = captureSet(layoutOf([wearing(a)], { layout: { rings: 1 } }), { id: "s", name: "One ring" });
+    expect(set.slots).toEqual({ ring: a.id });
+    const plan = planApplySet(layoutOf([a]), [a], set);
+    expect(plan.assignments["ring-1"]).toBe(a.id);
+    expect(matchingSet([set], layoutOf([wearing(a)]))?.id).toBe("s");
+  });
+});

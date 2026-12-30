@@ -8,7 +8,7 @@
  */
 
 import { HERO, closeAll, resetGear } from "./provision.mjs";
-import { Report, gear, load, openTab, waitFor } from "./harness.mjs";
+import { Report, gear, load, openTab, waitFor, finishDrag, startDrag } from "./harness.mjs";
 
 /**
  * Every Ember file styles/ember-skin.css references. Keep in step with the manifest at the top of
@@ -133,25 +133,24 @@ export async function emberSuite() {
     await document.fonts.ready;
     report.check("Ember's heading face is available", document.fonts.check('16px "Pirate Scroll"'));
 
-    // A character Ember has not finished building gets Ember's creation sheet. The loadout must not
-    // offer to dock to it, and asking must not open it. (Not rendered here: in a world without the
-    // Ember adventure imported, the creation sheet itself cannot draw.)
-    const fresh = await Actor.create({ name: "[e2e] Mid-Creation", type: "character" });
-    try {
-      report.equal("a new character in an Ember world gets Ember's creation sheet", fresh.getFlag("core", "sheetClass"), "ember.EmberCharacterCreationSheet");
-      report.check("…which the loadout will not dock to", !mod.dock.canDock(fresh.sheet));
-      const opened = await game.modules.get("sogrom-simple-dnd5e-loadout").api.openDock(fresh);
-      report.check("…and api.openDock refuses without opening it", opened === null && !fresh.sheet.rendered);
-    } finally {
-      await fresh.delete();
+    // Ember's creation sheet has no frame or position to dock to, and the loadout must not offer.
+    const Creation = globalThis.ember?.system?.applications?.EmberCharacterCreationSheet;
+    report.check("Ember has its character creation sheet", !!Creation);
+    if ( Creation ) {
+      report.check("…which the loadout will not dock to", !mod.dock.canDock({ document: hero, options: Creation.DEFAULT_OPTIONS }));
     }
-
-    // Ember's creation sheet is registered for characters but is not something to dock beside.
-    const creation = Object.values(CONFIG.Actor.sheetClasses.character ?? {}).find(s => s.id?.startsWith("ember."));
-    report.check("Ember's creation sheet is registered", !!creation);
-    if ( creation ) {
-      const probe = { document: hero, options: creation.cls.DEFAULT_OPTIONS };
-      report.check("…and the loadout will not dock to it", !mod.dock.canDock(probe));
+    // Ember 0.6 registers it, and gives it to new characters, only in worlds that use Ember's setting.
+    // (Not rendered here: in a world without the Ember adventure imported, it cannot draw.)
+    const registered = Object.values(CONFIG.Actor.sheetClasses.character ?? {}).some(s => s.id?.startsWith("ember."));
+    if ( registered ) {
+      const fresh = await Actor.create({ name: "[e2e] Mid-Creation", type: "character" });
+      try {
+        report.equal("a new character gets Ember's creation sheet", fresh.getFlag("core", "sheetClass"), "ember.EmberCharacterCreationSheet");
+        const opened = await game.modules.get("sogrom-simple-dnd5e-loadout").api.openDock(fresh);
+        report.check("…and api.openDock refuses without opening it", opened === null && !fresh.sheet.rendered);
+      } finally {
+        await fresh.delete();
+      }
     }
     await sheet.close();
   } catch ( err ) {
@@ -220,6 +219,29 @@ export async function tidySuite() {
     report.check("dropping on a slot in Tidy's tab equips, still bound after a redraw", true);
     report.equal("…without Tidy also sorting the inventory", sorts, 0);
 
+    // Dragged off its slot onto Tidy's own inventory, or let go between the slots: never a second one.
+    const count = () => hero.items.size;
+    const before = count();
+    const held = () => tidyRoot().querySelector(`.lo-slot[data-lo-item="${gear(hero, "dagger").id}"]`);
+    await waitFor(held, "the dagger in its slot");
+    await finishDrag(held(), tidyRoot(), await startDrag(held()));
+    report.equal("letting go between the slots in Tidy's tab duplicates nothing", count(), before);
+    const inventory = sheet.element.querySelector('[data-tab-contents-for="inventory"]');
+    report.check("Tidy's inventory is there to drop on", !!inventory);
+    if ( inventory ) await finishDrag(held(), inventory, await startDrag(held()));
+    report.equal("dropping from the loadout on Tidy's inventory duplicates nothing", count(), before);
+
+    // Tidy redraws the tab with every change; an open drawer comes back with it.
+    tidyRoot().querySelector("[data-lo-action='sets']").click();
+    const field = await waitFor(() => tidyRoot()?.querySelector(".lo-sets-name"), "the sets drawer in Tidy's tab");
+    field.value = "Half typed";
+    const drawn = tidyRoot();
+    await gear(hero, "boots").update({ "system.equipped": true });
+    await waitFor(() => (tidyRoot() !== drawn) && tidyRoot()?.querySelector(".lo-sets-name"), "Tidy to redraw with the drawer");
+    report.equal("a redraw in Tidy keeps the drawer and what was typed", tidyRoot().querySelector(".lo-sets-name").value, "Half typed");
+    tidyRoot().querySelector(".lo-sets [data-lo-action='close-picker']").click();
+    await gear(hero, "boots").update({ "system.equipped": false });
+
     // Tidy's play and edit modes: play uses a weapon, edit opens the slot's menu.
     const dagger = gear(hero, "dagger");
     let used = 0;
@@ -273,6 +295,8 @@ export async function tidySuite() {
     report.fail("tidy suite threw", err);
   } finally {
     await closeAll();
+    // The player suite that follows starts from bare slots.
+    await resetGear(hero);
     if ( previous ) await hero.setFlag("core", "sheetClass", previous);
     else await hero.unsetFlag("core", "sheetClass");
     hero._sheet = null;

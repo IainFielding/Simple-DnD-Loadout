@@ -108,3 +108,16 @@ describe("itemFacts: what the loadout says about gear", () => {
     expect(itemFacts(source({ name: "Club", type: "weapon" })).damage).toBeNull();
   });
 });
+
+describe("natural weapons", () => {
+  const claws = extra => itemFacts(source({ name: "Claws", type: "weapon", subtype: "natural", equipped: true, ...extra }));
+
+  it("are part of the body: they take no slot", () => {
+    expect(claws().slottable).toBe(false);
+  });
+
+  it("can still be pinned to a slot by flag", () => {
+    expect(claws({ slot: "mainHand" }).slottable).toBe(true);
+    expect(claws({ slot: "nonsense" }).slottable).toBe(false);
+  });
+});

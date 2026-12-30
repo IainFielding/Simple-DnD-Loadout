@@ -12,14 +12,16 @@
  * the Loadout tab is hidden, `preRenderCharacterActorSheet` takes our part out of the render: the
  * sheet keeps the tab's last HTML, and the tab is brought up to date the moment it is shown again.
  * The old HTML stays in place meanwhile, so a missed way of showing the tab costs a stale tab, never an
- * empty one.
+ * empty one. While the tab is shown, it sits out the changes it does not draw anyway — hit points, spell
+ * slots, a feature's uses — as the dock does (see data/render-filter.mjs).
  *
  * This is the system's own character sheet. Tidy 5e gets the same tab through its API
  * (sheet/tidy-tab.mjs); any other character sheet still gets the docked loadout through the header
  * button, which works with any framed sheet.
  */
 
-import { MODULE_ID, log, tpl } from "../config.mjs";
+import { MODULE_ID, SETTINGS, log, setting, tpl } from "../config.mjs";
+import { affectsLoadout } from "../data/render-filter.mjs";
 import { buildLoadoutContext } from "../loadout/context.mjs";
 import { bindLoadout } from "../loadout/controller.mjs";
 import { PortraitConfig } from "../app/portrait-config.mjs";
@@ -57,13 +59,17 @@ export function installSheetTab() {
   });
 
   Hooks.on("preRenderCharacterActorSheet", (sheet, _context, options) => {
-    if ( !skipHiddenTab(sheet, options) ) return;
+    if ( !canSkipTab(sheet, options) ) return;
+    const shown = sheet.tabGroups?.primary === TAB_ID;
+    const matters = affectsLoadout(options, id => sheet.document.items.get(id)?.type);
+    // A shown tab that is behind already is drawn whatever the change.
+    if ( shown && (matters || STALE.has(sheet)) ) return;
     options.parts.splice(options.parts.indexOf(TAB_ID), 1);
-    STALE.add(sheet);
+    if ( matters ) STALE.add(sheet);
   });
 
   Hooks.on("renderCharacterActorSheet", (sheet, element, _context, options) => {
-    // A render that left the hidden tab alone leaves its loadout bound already.
+    // A render that left the tab alone leaves its loadout bound already.
     if ( options?.parts && !options.parts.includes(TAB_ID) ) return;
     STALE.delete(sheet);
     const section = element?.querySelector?.(`.tab[data-tab="${TAB_ID}"]`);
@@ -81,22 +87,20 @@ export function installSheetTab() {
   return true;
 }
 
-/** Sheets whose hidden Loadout tab sat out a render, and so shows an older state than the actor's. */
+/** Sheets whose hidden Loadout tab sat out a change it shows, and so is behind the actor. */
 const STALE = new WeakSet();
 
 /** The observer watching each sheet's tab section for being shown. */
 const WATCHERS = new WeakMap();
 
 /**
- * Whether a render can leave the Loadout tab out: the tab is hidden, and already drawn once so there
- * is HTML to keep.
+ * Whether a render can leave the Loadout tab out: it is already drawn once, so there is HTML to keep.
  * @param {ApplicationV2} sheet
  * @param {object} options  The render options, once configured.
  * @returns {boolean}
  */
-function skipHiddenTab(sheet, options) {
+function canSkipTab(sheet, options) {
   if ( options.isFirstRender || !Array.isArray(options.parts) || !options.parts.includes(TAB_ID) ) return false;
-  if ( sheet.tabGroups?.primary === TAB_ID ) return false;
   return !!sheet.element?.querySelector(`.tab[data-tab="${TAB_ID}"] .sogrom-loadout`);
 }
 
@@ -119,13 +123,31 @@ function watchShown(sheet, section) {
 }
 
 /**
- * Show a character's loadout tab: switch an open sheet to it, or open the sheet on it.
+ * Whether a sheet has the Loadout tab. dnd5e's has it on the class; Tidy's gets it through Tidy's API,
+ * and either only when the GM has the tab switched on.
+ * @param {ApplicationV2} sheet
+ * @returns {boolean}
+ */
+function hasTab(sheet) {
+  if ( isTidySheet(sheet) ) return !!setting(SETTINGS.sheetTab);
+  return TAB_ID in (sheet.constructor.PARTS ?? {});
+}
+
+/**
+ * Show a character's loadout tab: switch an open sheet to it, or open the sheet on it. A sheet without
+ * the tab (switched off by the GM, or another module's sheet) is just opened or brought forward: asking
+ * it for a tab it does not have would leave it showing none.
  * @param {Actor} actor
  * @returns {Promise<void>}
  */
 export async function showTab(actor) {
   const sheet = actor?.sheet;
   if ( !sheet ) return;
+  if ( !hasTab(sheet) ) {
+    if ( !sheet.rendered ) await sheet.render({ force: true });
+    sheet.bringToFront?.();
+    return;
+  }
   // Tidy 5e draws and switches its own tabs; ApplicationV2's changeTab does nothing there.
   if ( isTidySheet(sheet) ) {
     if ( !sheet.rendered ) await sheet.render({ force: true });

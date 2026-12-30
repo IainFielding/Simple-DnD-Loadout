@@ -54,7 +54,8 @@ slot, whether Strict Slot Matching is on or off.
 
 Where an item naturally goes. `source` says which rule decided: `"flag"`, `"type"` (dnd5e's own
 data: weapon, armour, shield, ring, instrument, other tools), `"name"`, `"icon"` or `"fallback"`.
-Returns `null` for items that can't be slotted, such as potions, loot and siege weapons. It never
+Returns `null` for items that can't be slotted, such as potions, loot, siege weapons, and natural
+weapons (claws, unarmed strikes) not pinned to a slot kind. It never
 returns a camp kind: camp is somewhere a player chooses to pack an item, not where it belongs.
 
 ### `layout(actor) → {slots, unslotted}`
@@ -82,7 +83,11 @@ Puts an item the actor owns into a slot, following exactly the rules a player's 
 - The `preEquip` hook can veto.
 
 Without `slotKey`, the item goes to its natural slot, preferring an empty one. Returns whether the
-loadout changed. Refusals are silent, with no notification.
+loadout changed: `false` for a refusal, for an item already in that slot, and when another module
+cancels the update. Refusals are silent, with no notification.
+
+Changes to one actor run one at a time, in the order they were asked for, so calls you don't wait for
+can't overwrite each other. That holds for every method here that changes the loadout or its sets.
 
 ### `unequip(actor, slotKeyOrItem) → Promise<boolean>`
 
@@ -117,12 +122,13 @@ Deletes a saved set. Its items are not affected.
 
 Opens the docked loadout beside the actor's sheet, opening the sheet first if needed. Returns `null`
 without opening anything if the actor's sheet can't have a dock, such as Ember's fullscreen
-creation sheet.
+creation sheet or a sheet in a browser window of its own.
 
 ### `openTab(actor) → Promise<void>`
 
 Shows the Loadout tab on the actor's sheet, switching an open sheet to it or opening the sheet on
-it. Works on the D&D 5e sheet and on Tidy 5e's character sheet.
+it. Works on the D&D 5e sheet and on Tidy 5e's character sheet. A sheet without the tab, because the GM
+switched it off or the sheet comes from another module, is just opened or brought to the front.
 
 ### `HOOKS`
 
@@ -140,6 +146,9 @@ Each hook receives a single object.
 | `simpleLoadout.unequipped` | `{actor, item, slot}` | No | An item was taken out of a slot. `slot` is `null` for an item taken off from Also Worn. |
 | `simpleLoadout.preApplySet` | `{actor, set}` | **Yes.** Return `false` to refuse. | Before a saved set is put on. The `equipped` and `unequipped` hooks still fire for each slot that changes. |
 | `simpleLoadout.setApplied` | `{actor, set, missing}` | No | A saved set was put on. `missing` names saved items the actor no longer carries. |
+
+The `equipped`, `unequipped` and `setApplied` hooks report what the actor shows after the change. An
+item whose update another module cancelled isn't reported.
 
 A listener that throws is logged and ignored. A throwing `preEquip` listener doesn't count as a veto.
 
@@ -161,5 +170,7 @@ is posted. A card that fails to post is logged and never fails the change.
 
 `system.equipped` is always the source of truth. The `slots` flag records *where* the player put
 something, and the loadout ignores an entry for an item that is no longer equipped. That's why an item
-unequipped from the inventory tab and later equipped again returns to its slot. Don't write the flag
+unequipped from the inventory tab and later equipped again returns to its slot. The first ring, trinket
+and ranged slot is stored both with and without its number (`ring` and `ring-1`), so changing how many
+there are keeps its item in place. Don't write the flag
 directly: use `equip` and `unequip`, which keep the two in step.
