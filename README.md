@@ -1,98 +1,134 @@
-![](https://img.shields.io/badge/Foundry-v14.367-informational)
-![](https://img.shields.io/badge/D&D-v6.0.1-informational)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-sogrom?logo=ko-fi&logoColor=white)](https://ko-fi.com/sogrom)<br>
-
 # Simple D&D Loadout
 
-Dress your character the way an RPG should let you, in Foundry VTT and the D&D 5e system.
+![Foundry VTT v14](https://img.shields.io/badge/Foundry-v14-informational)
+![D&D 5e 6.x](https://img.shields.io/badge/D%26D_5e-6.x-informational)
+[![Latest release](https://img.shields.io/github/v/release/IainFielding/Simple-DnD-Loadout?label=Release)](https://github.com/IainFielding/Simple-DnD-Loadout/releases/latest)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-sogrom?logo=ko-fi&logoColor=white)](https://ko-fi.com/sogrom)
 
-Your character's portrait fills the frame, with a slot for every place gear goes: head, neck, back,
-body, wrists, hands, waist, feet, rings, both hands, a ranged main and off hand, and a bar holding a
-light source, a musical instrument, a set of tools and your trinkets. Drag armour, weapons, tools and wondrous
-items onto it, straight from the inventory. It sits in its own **Loadout** tab on the
-character sheet (the D&D 5e sheet or Tidy 5e's), or in a window docked beside the sheet that follows
-it around.
+**Dress your character the way an RPG should let you.** Your portrait fills the frame, with a slot around
+it for everything you wear and wield. Drag gear on and it's equipped, on the D&D 5e sheet you already use.
 
-## Requirements
+![A fighter's portrait surrounded by slots of equipped magic items, docked beside their D&D 5e character sheet](docs/screenshots/loadout.webp)
 
-| | |
+[Install](#install) · [Using it](#using-it) · [Features](#features) · [For GMs](#for-gms) · [Compatibility](#compatibility) · [For developers](#for-module-developers)
+
+## Install
+
+In Foundry, open **Add-on Modules → Install Module**, paste this into **Manifest URL** and click
+**Install**:
+
+```
+https://github.com/IainFielding/Simple-DnD-Loadout/releases/latest/download/module.json
+```
+
+Then turn it on in your world under **Manage Modules**. You need **Foundry VTT 14** (14.359 or later) and
+the **D&D 5e system 6.x**.
+
+There's nothing to set up: whatever your characters have equipped is already in its slot.
+
+## Using it
+
+Open the loadout in either of two places:
+
+- **The Loadout tab** on the character sheet.
+- **Docked beside the sheet**, so you can drag straight from the inventory. Click **Loadout** in the
+  sheet's header or press **Shift + L**. It follows the sheet around and closes with it.
+
+<p align="center"><img width="560" src="docs/screenshots/tab.webp" alt="The Loadout tab inside the D&amp;D 5e character sheet"></p>
+
+| To | Do this |
 | --- | --- |
-| Foundry VTT | v14 (verified 14.367) |
-| Game system | D&D 5e **6.0.0** or later in the 6.x line |
+| Put something on | Drag it onto a slot, or click an empty slot and pick from what you're carrying |
+| Move or swap | Drag from one slot to another |
+| Use a weapon, wand or torch | Click it, with the sheet in play mode |
+| Swap, unequip or attune | Right-click it, or click it with the sheet in edit mode |
+| Take something off with the keyboard | Select the slot and press **Delete** |
 
-## What it does
+While you drag, the slots that would take the item light up and the rest fade:
 
-- **It knows boots from cloaks.** D&D 5e files every wondrous item under one type, so the loadout reads
-  each item the way a player would: *Boots of Speed* go on the feet, a *Cloak of Protection* on the
-  back, a *Circlet of Blasting* on the head, even though the system gives that circlet a ring icon.
-  Armour, shields, rings, weapons and tools use the system's own data.
-- **It's the same equipment as the sheet.** Putting something on the loadout equips it; taking it off
-  unequips it. AC, attunement and everything else that reads "equipped" updates as normal. Equip
-  something from the inventory tab and it shows up on the loadout.
-- **Both hands work the way they should.** A greatsword takes both hands. Equipping one clears the
-  off hand, which shows the weapon's outline until you let go. One-handed weapons and shields fit
-  either hand they belong in.
-- **Two weapon sets, like Baldur's Gate 3.** Main hand and off hand sit on the left; the two ranged
-  slots on the right are a ranged main hand and off hand. Each pair follows the two-handed rule on
-  its own: a longbow in the first ranged slot blocks the second, but leaves your melee off hand
-  free. Two hand crossbows fill both ranged slots.
-- **The tools of the trade.** A light source, a musical instrument and a set of tools each have a
-  slot at the start of the trinket bar. The tools slot takes artisan's tools, gaming sets and kits
-  such as thieves' tools. A torch or lantern can also go in your off hand. A tinderbox isn't
-  mistaken for a light, even though the system gives it a torch icon.
-- **Camp clothes, if your GM wants them.** Like Baldur's Gate 3, a separate **Camp** group holds an
-  outfit, underwear and footwear. Camp clothes are packed rather than worn, so putting something
-  there unequips it and its armour and magic don't apply. Drag it back onto a normal slot to wear
-  it.
-- **Drag, click or right-click.**
-  - Drag an item from the inventory onto a slot. While you drag, the slots that would take it light
-    up and the rest fade.
-  - Drag between slots to move or swap.
-  - Click an empty slot to pick from what you're carrying, with search.
-  - In play mode, click a worn weapon, wand or torch to use it. An item with nothing to use, such as
-    boots or a cloak, opens instead of posting its card to chat.
-  - In edit mode, click a worn item for its menu: swap, unequip, attune.
-  - Right-click a slot for the same menu in either mode. The docked loadout follows the mode of the
-    sheet it's docked to.
-  - Everything works from the keyboard too. Press **Delete** on a slot to take its item off.
-- **Attunement at a glance.** A sun badge marks attuned items. A hollow badge and a dimmed picture
-  mark items that need attunement to work. Pips under the loadout count your attunements against your
-  limit.
-- **Saved sets.** Dress for battle and save it as "Battle", dress for court and save that too, then
-  switch between them with one click from the button under the loadout. A set puts its items back
-  where you had them and takes everything else off. An item deleted and added back, say by
-  re-importing a character, is found again by name. If you've sold or lost something, the set goes on
-  without it and tells you what's missing.
-- **Know before you wear it.** An amber mark warns about armour or a weapon your character isn't
-  proficient with, and armour that needs more Strength than they have. Hover the item to read why.
-  It's only a warning: the system lets you wear it, and so does the loadout.
-- **Choose with the numbers.** The item picker shows each item's armour class or damage, versatile
-  damage included, and how much its AC beats or falls short of what you're wearing now. Wands and
-  other limited-use items show their charges on the slot, and stacks such as javelins show how many
-  you carry.
-- **No spoilers.** An unidentified item doesn't show a player its rarity, attunement or magic bonus,
-  just as the character sheet hides them. It still goes in the right slot, and doesn't move when it's
-  identified.
-- **Armour class and load.** Your AC and how much you're carrying sit under the loadout, and the load
-  bar changes colour at the system's encumbrance thresholds.
-- **Nothing gets lost.** If you wear more than fits, say a third ring, the extra is listed under
-  **Also Worn** rather than hidden. It stays equipped.
-- **Your portrait, framed your way.** Use a different picture for the loadout than the sheet's (a
-  full-body shot works best), and choose how it fills the frame. The portrait button appears when the
-  sheet is in edit mode.
-- **Rarity colours.** Each item's frame is coloured by its rarity.
+![Dragging plate armour from the inventory: the body slot glows and every other slot is dimmed](docs/screenshots/drag.webp)
 
-## Running alongside Ember
+## Features
 
-[Ember](https://foundryvtt.com/packages/ember) works with no setting to change.
+### It knows boots from cloaks
 
-- **The loadout wears Ember's look.** Ember's dark codex ground, parchment text and fonts, the same
-  skin the Simple D&D Character Creator and Magic Shop wear there, so all three look alike.
-- **It stays out of Ember's character builder.** Ember gives a new character its own fullscreen
-  creation sheet. The loadout doesn't dock beside that, and the hotkey won't open it. Once Ember hands
-  the finished character to the normal D&D 5e sheet, the Loadout tab and dock work as usual.
+D&D 5e files every wondrous item under one type. The loadout reads each item the way a player would, so
+*Boots of Speed* go on the feet, a *Cloak of Protection* on the back and a *Circlet of Blasting* on the
+head.
 
-## The GM's Guide
+It's the same equipment as the rest of the sheet: AC, attunement and everything else that depends on what's
+equipped updates as normal, and anything you equip from the inventory shows up here too.
+
+### Choose with the numbers in front of you
+
+<img align="right" width="380" src="docs/screenshots/picker.webp" alt="The item picker for the body slot, listing armour with its AC and how much better it is than what's worn">
+
+Click an empty slot, or **Choose Another…** on a full one, to see everything you carry that fits. Each item
+shows its armour class or damage, and how much its AC beats or falls short of what you're wearing now.
+
+On the slots themselves:
+
+- The frame's colour is the item's **rarity**.
+- A **sun** marks an attuned item. A hollow sun and a dimmed picture mean it needs attunement to work.
+- A **number** shows charges left, or how many you carry.
+- An **amber mark** warns about gear you aren't proficient with, or armour that needs more Strength. It's
+  only a warning; you can still wear it.
+
+Your AC, attunement and carried weight sit along the bottom.
+
+<br clear="both">
+
+Hover over any item to read its details, including the reason for a warning:
+
+<p align="center"><img width="560" src="docs/screenshots/warning.webp" alt="Splint armour with an amber warning mark, and its tooltip saying it needs Strength 15"></p>
+
+### Change outfits in one click
+
+<img align="right" width="380" src="docs/screenshots/sets.webp" alt="The saved sets drawer, with Court, Shield Wall and Battle sets">
+
+Dress for battle and save it as "Battle". Dress for court and save that too. Then switch from the button
+under the loadout.
+
+A set puts its items back where you had them and takes everything else off. If you've sold or lost
+something, it goes on without it and tells you what's missing.
+
+<br clear="both">
+
+### Two weapon sets, and hands that work
+
+As in Baldur's Gate 3, you have a melee pair and a ranged pair. A greatsword takes both melee hands and a
+longbow both ranged ones, without either getting in the other's way. Two hand crossbows fill both ranged
+slots.
+
+Below them, a light source, a musical instrument and a set of tools each have a slot, next to your
+trinkets.
+
+### Camp clothes
+
+<img align="right" width="380" src="docs/screenshots/camp.webp" alt="The loadout with a Camp group holding an outfit, underwear and shoes">
+
+If your GM turns them on, three more slots hold an outfit, underwear and footwear for downtime.
+
+Camp clothes are packed rather than worn, so their armour and magic don't apply. Drag them onto a normal
+slot to wear them.
+
+<br clear="both">
+
+### Your portrait, framed your way
+
+<img align="right" width="380" src="docs/screenshots/portrait.webp" alt="The Portrait window, with image, fit and vertical focus settings above a live preview">
+
+Use a different picture here from the one on your sheet, and choose how it fills the frame. Full-body art
+works best. The portrait button appears at the top of the loadout when the sheet is in edit mode.
+
+<br clear="both">
+
+### Nothing lost, nothing spoiled
+
+- Wearing more than fits, such as a third ring? It stays equipped and is listed under **Also Worn**.
+- An unidentified item doesn't show players its rarity, attunement or magic bonus.
+
+## For GMs
 
 These are under **Configure Settings → Module Settings**.
 
@@ -110,15 +146,27 @@ These are under **Configure Settings → Module Settings**.
 **Hotkey:** **Shift + L** opens or closes the docked loadout for your selected token's character, or
 your own character if no token is selected. You can change it under **Configure Controls**.
 
+<p align="center"><img width="400" src="docs/screenshots/slots.webp" alt="The Loadout Slots window, with counts for rings, ranged weapons and trinkets, camp clothes, and a checkbox for each optional slot"></p>
+
 ## Compatibility
 
 | Module | Works together? | What happens |
 | --- | --- | --- |
-| [Ember](https://foundryvtt.com/packages/ember) | Yes, automatic | Ember skin, and stays out of Ember's character builder. See [Running alongside Ember](#running-alongside-ember). |
-| [Tidy 5e Sheet](https://foundryvtt.com/packages/tidy5e-sheet) | Yes, tab and docked | Tested with Tidy 5e 14.1.0. Tidy's character sheet gets its own **Loadout** tab, added through Tidy's tab API, so you can hide or reorder it in Tidy's tab settings like any other tab. The Loadout button also appears in Tidy's sheet header, and the docked loadout sits beside Tidy's sheet and follows it. With Ember active as well, Tidy's tab wears the Ember skin. |
+| [Ember](https://foundryvtt.com/packages/ember) | Yes, automatic | Ember skin, and stays out of Ember's character builder. See [below](#ember-and-tidy-5e). |
+| [Tidy 5e Sheet](https://foundryvtt.com/packages/tidy5e-sheet) | Yes, tab and docked | Tested with Tidy 5e 15.2.0. Tidy's character sheet gets its own **Loadout** tab, added through Tidy's tab API, so you can hide or reorder it in Tidy's tab settings like any other tab. The Loadout button also appears in Tidy's sheet header, and the docked loadout sits beside Tidy's sheet and follows it. With Ember active as well, Tidy's tab wears the Ember skin. |
 | Other character sheets | Docked loadout | The docked loadout works beside any character sheet made the standard Foundry way. It is tested beside a bare ApplicationV2 character sheet with no tabs or modes, where clicking a worn item opens it. |
 | Content modules (Player's Handbook, DMG, homebrew) | Yes | Anything using the standard D&D 5e item types can be worn or carried. Unusually named homebrew goes to a sensible slot, and in the default lenient mode can be moved wherever you like. |
 | [Simple D&D Character Creator](https://foundryvtt.com/packages/sogrom-dnd5e-character-creator), [Simple D&D Magic Shop](https://foundryvtt.com/packages/sogrom-simple-dnd5e-magic-shop) | Yes | Same look, same Ember skin. |
+
+### Ember and Tidy 5e
+
+| Ember | Tidy 5e |
+| :---: | :---: |
+| <img src="docs/screenshots/ember.webp" alt="The docked loadout in Ember's colours and fonts"> | <img src="docs/screenshots/tidy.webp" alt="The Loadout tab on Tidy 5e's character sheet"> |
+
+With [Ember](https://foundryvtt.com/packages/ember) active, the loadout wears Ember's dark ground, parchment
+text and fonts. It also stays away from Ember's character builder: the tab and dock appear once Ember hands
+the finished character to the normal sheet.
 
 ## For module developers
 
@@ -146,4 +194,11 @@ it to a slot kind such as `"neck"`.
 
 ## Support
 
-Found a bug or have an idea? [Open an issue](https://github.com/IainFielding/Simple-DnD-Loadout/issues).
+Found a bug or have an idea? [Open an issue](https://github.com/IainFielding/Simple-DnD-Loadout/issues). See
+the [changelog](CHANGELOG.md) for what's new.
+
+If you enjoy the module, you can [buy me a coffee on Ko-fi](https://ko-fi.com/sogrom).
+
+<sub>The character art and item icons in the screenshots are not part of this module. Character art is from
+the official D&D Player's Handbook for Foundry VTT, © Wizards of the Coast; most item icons are from
+Baldur's Gate 3, © Larian Studios. This module is not affiliated with or endorsed by either.</sub>
